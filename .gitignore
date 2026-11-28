@@ -1,0 +1,11 @@
+# Herdr-generated runtime declarations
+gpui-kit.d.ts
+
+# Generated Material Icon Theme lookup table
+/vsicons.js
+
+# Runtime reload errors
+*.error
+
+# OS metadata
+.DS_Store
