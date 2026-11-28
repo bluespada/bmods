@@ -17,6 +17,41 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const ROW_H = 22;
 const INDENT = 14;
 
+// Git decides what a rule means, including nested .gitignore files, negations,
+// global excludes, and tracked files whose names still match an ignore rule.
+async function ignoredPaths(cwd, on) {
+  if (!cwd) return null;
+  try {
+    const top = await exec("git", [...READ, "rev-parse", "--show-toplevel"], { cwd, on });
+    if (top.code !== 0 || !top.stdout.trim()) return null;
+    const root = top.stdout.trim();
+    const list = async (args) => {
+      const r = await exec("git", [...READ, "ls-files", ...args], { cwd: root, on });
+      return r.code === 0 ? r.stdout.split("\0").filter(Boolean) : [];
+    };
+    // Tracked ignored files still follow the rules. --directory collapses
+    // a wholly ignored folder, so opening it is never necessary to hide it.
+    const [tracked, untracked] = await Promise.all([
+      list(["-z", "-ci", "--exclude-standard", "--full-name"]),
+      list(["-z", "-oi", "--exclude-standard", "--directory", "--full-name"]),
+    ]);
+    return new Set([...tracked, ...untracked]);
+  } catch { return null; }
+}
+
+function filterIgnored(entries, path, ignored) {
+  if (!ignored?.size) return entries;
+  const segments = path ? path.split("/") : [];
+  for (let i = 1; i <= segments.length; i++) {
+    if (ignored.has(segments.slice(0, i).join("/") + "/")) return [];
+  }
+  const prefix = path ? path + "/" : "";
+  return entries.filter((entry) => {
+    const relative = prefix + entry.name;
+    return !ignored.has(relative) && !(entry.dir && ignored.has(relative + "/"));
+  });
+}
+
 // Today shows the time it was written, this year the day, older the year: what
 // the row has room for, and what tells days apart while working.
 function stamp(ms) {
@@ -99,7 +134,8 @@ export class FileTree extends View {
 
   async loadFolder(path, context) {
     const { on, cwd: root } = context;
-    const entries = await directory(path ? `${root}/${path}` : root, on);
+    const listed = await directory(path ? `${root}/${path}` : root, on);
+    const entries = filterIgnored(listed, path, context.ignored);
     // Times rarely change; ask again only when the folder's own entries did.
     const previous = this.entries.get(path);
     const same = previous && previous.length === entries.length && previous.every((e, i) => e.name === entries[i].name && e.dir === entries[i].dir);
@@ -119,7 +155,7 @@ export class FileTree extends View {
     if (next !== this.context?.key) {
       if (this.context) this.saved.set(this.context.key, { folders: this.folders, file: this.file });
       const saved = this.saved.get(next);
-      this.context = { key: next, cwd, on }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
+      this.context = { key: next, cwd, on, ignored: null }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
       this.pending = new Set(); this.changed = {}; this.agg = {}; this.show(null); this.watched = null; this.error = null; this.limited = false;
       this.loading = false;
       if (saved?.file) this.show(saved.file, cx);
@@ -130,6 +166,7 @@ export class FileTree extends View {
     this.limited = false;
     cx.spawn(async cx => {
       try {
+        context.ignored = await ignoredPaths(cwd, on);
         for (const path of ["", ...this.folders]) {
           if (!this.current(context)) return;
           await this.loadFolder(path, context);
