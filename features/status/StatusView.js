@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, theme, run, window, keys, shared, setShared, nextCommand, layout } from "herdr";
+import { spaces, agents, theme, run, window, shared, setShared, nextCommand, layout } from "herdr";
 import { uiIcon } from "../../assets/icons.js";
 import { findLayoutNode } from "../../shared/layout.js";
 
@@ -42,14 +42,6 @@ export default class StatusPanels extends View {
       }
     });
   }
-  hint() {
-    const mac = window()?.platform === "macos";
-    const mod = { cmd: mac ? "\u2318" : "Ctrl+", ctrl: mac ? "\u2303" : "Ctrl+", shift: mac ? "\u21e7" : "Shift+", alt: mac ? "\u2325" : "Alt+", option: mac ? "\u2325" : "Alt+" };
-    const b = keys().find((k) => k.section === "global" && k.action === "app.palette");
-    const parts = b && b.keys.endsWith("--") ? [...b.keys.slice(0, -2).split("-"), "-"] : b?.keys.split("-");
-    const key = parts && parts.map((p) => mod[p.toLowerCase()] ?? p.toUpperCase()).join("");
-    return key ? `${key}  commands` : "commands";
-  }
   panelButton(id, icon, label) {
     const t = theme();
     const root = layout();
@@ -76,8 +68,6 @@ export default class StatusPanels extends View {
       .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} agents`)
         .when(needs > 0, (el) => el.child(div().text_color(t.blocked).child(`\u00b7 ${needs} needs you`))))
       .child(div().flex_1())
-      .child(this.panelButton("explorer", uiIcon("tree.svg"), "Explorer"))
-
-      .child(div().id("palette").text_color(t.dim).on_click(() => run("app.palette")).child(this.hint()));
+      .child(this.panelButton("explorer", uiIcon("tree.svg"), "Explorer"));
   }
 }
