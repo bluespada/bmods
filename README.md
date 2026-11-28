@@ -26,12 +26,15 @@ Each feature exposes an `index.js` entry point. Keep feature state and feature-s
 
 ## Stable view names
 
-The dispatcher keeps the existing public names: `spaces`, `tabs`, `explorer`, `status`, `space-group`, and `menu`. It also exposes `git` as a standalone read-only Git panel. Layout files do not need to change when implementation files move.
+The dispatcher keeps the existing public names: `spaces`, `tabs`, `explorer`, `status`, `space-group`, and `menu`. It also exposes `git` as a standalone read-only Git panel and `color-picker` for space and group colors. Layout files do not need to change when implementation files move.
+
+Space avatars open their color picker when clicked; groups expose **Color…** in their right-click menu. Group folders default to the theme's muted text gray, and **Reset** restores that default. Space colors keep their automatic assignment until changed or reset.
 
 ## Checks
 
 ```sh
 node --check mods/bmods/main.js
+node --test mods/bmods/tests/*.test.mjs
 herdr-app check ~/.config/herdr-app/mods/bmods
 herdr-app status
 ```

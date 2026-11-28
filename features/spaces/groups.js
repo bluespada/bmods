@@ -1,6 +1,7 @@
 // Manual space groups live in shared("space.groups").
 // A group changes presentation only; Herdr keeps the real space order.
 import { setShared, shared } from "herdr";
+import { normalizeHex } from "../../shared/colors.js";
 
 export function getGroups() {
   const groups = shared("space.groups");
@@ -26,8 +27,8 @@ export const GROUP_MARK = {
 
 export function groupColor(group, theme) {
   const color = group?.color;
-  if (!color) return GROUP_MARK.ansi5 ?? theme.accent;
-  return color.startsWith("#") ? color : (GROUP_MARK[color] ?? theme[color] ?? theme.accent);
+  if (typeof color !== "string" || !color || Object.hasOwn(GROUP_MARK, color)) return theme.muted;
+  return normalizeHex(color) ?? theme[color] ?? theme.muted;
 }
 
 export function groupLabel(group) {

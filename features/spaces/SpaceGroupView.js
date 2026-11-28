@@ -34,10 +34,7 @@ export default class SpaceGroup extends View {
     if (!name) return;
     const sid = this.spaceId();
     const rid = Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
-    const palette = ["ansi5", "ansi6", "ansi3", "ansi4", "ansi2", "ansi1"];
-    const used = new Set(getGroups().map((x) => x.color));
-    const color = palette.find((c) => !used.has(c)) ?? palette[getGroups().length % palette.length];
-    const g = { id: "g" + Date.now().toString(36) + rid, name, spaces: sid ? [sid] : [], collapsed: false, color };
+    const g = { id: "g" + Date.now().toString(36) + rid, name, spaces: sid ? [sid] : [], collapsed: false, color: null };
     setGroups( [...getGroups().map((x) => ({ ...x, spaces: (x.spaces || []).filter((s) => s !== sid) })), g]);
     closeOverlay(props() && props().overlay);
     cx.notify();

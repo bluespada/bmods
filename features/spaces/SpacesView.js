@@ -9,6 +9,7 @@ import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, set
 import { uiIcon } from "../../assets/icons.js";
 import { findLayoutNode } from "../../shared/layout.js";
 import { getGroups, setGroups, groupOf, groupColor, groupLabel, GROUP_MARK } from "./groups.js";
+import { PALETTE, readColorMap, resolveColor } from "../../shared/colors.js";
 import { spacePlace as place, spaceWhere as where, pathBase as base } from "./model.js";
 import { glyph, tone } from "./presentation.js";
 
@@ -275,6 +276,10 @@ export default class Spaces extends View {
     openOverlay({ mod: "bmods", kind: "popup", width: 200, height: 260, props: { view: "menu", tab: "space", target: { id: w.id } } });
   }
 
+  color(w) {
+    openOverlay({ mod: "bmods", kind: "dialog", width: 340, props: { view: "color-picker", kind: "space", id: w.id, title: w.name + " color" } });
+  }
+
   newSpaceInGroup(groupId, cx) {
     const before = new Set(spaces().map((w) => w.id));
     this.pendingGroup = { group: groupId, before, until: Date.now() + 8000 };
@@ -306,11 +311,8 @@ export default class Spaces extends View {
     const names = new Set(groups.map((g) => g.name));
     let n = groups.length + 1;
     while (names.has(`Group ${n}`)) n++;
-    const palette = ["ansi5", "ansi6", "ansi3", "ansi4", "ansi2", "ansi1"];
-    const used = new Set(groups.map((g) => g.color));
-    const color = palette.find((c) => !used.has(c)) ?? palette[groups.length % palette.length];
     const rid = Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
-    const g = { id: `g${Date.now().toString(36)}${rid}`, name: `Group ${n}`, spaces: [], collapsed: false, color };
+    const g = { id: `g${Date.now().toString(36)}${rid}`, name: `Group ${n}`, spaces: [], collapsed: false, color: null };
     setGroups([...groups, g]);
     cx.notify();
   }
@@ -322,7 +324,7 @@ export default class Spaces extends View {
     const groups = getGroups();
     const merged = this.normalizeGroups(groups);
     const same = merged.length === groups.length && merged.every((g, i) =>
-      g.id === groups[i].id && g.collapsed === groups[i].collapsed &&
+      g.id === groups[i].id && g.color === groups[i].color && g.collapsed === groups[i].collapsed &&
       (g.spaces ?? []).length === (groups[i].spaces ?? []).length &&
       (g.spaces ?? []).every((s, j) => s === groups[i].spaces[j]));
     if (!same) setGroups(merged);
@@ -334,13 +336,18 @@ export default class Spaces extends View {
     const byName = new Map();
     for (const g of groups) {
       const cur = byName.get(g.name);
-      if (!cur) { byName.set(g.name, { ...g, spaces: [...(g.spaces ?? [])] }); continue; }
+      if (!cur) {
+        const legacy = typeof g.color === "string" && Object.hasOwn(GROUP_MARK, g.color);
+        byName.set(g.name, { ...g, color: legacy ? null : g.color, spaces: [...(g.spaces ?? [])] });
+        continue;
+      }
       const aEmpty = !(cur.spaces ?? []).length, bEmpty = !(g.spaces ?? []).length;
       if (aEmpty && bEmpty) { cur.collapsed = cur.collapsed && g.collapsed; continue; }
       // Same-named groups that have members: give a unique name, never merge.
       let n = g.name, i = 2;
       while (byName.has(n)) { n = `${g.name} ${i++}`; }
-      byName.set(n, { ...g, name: n, spaces: [...(g.spaces ?? [])] });
+      const legacy = typeof g.color === "string" && Object.hasOwn(GROUP_MARK, g.color);
+      byName.set(n, { ...g, name: n, color: legacy ? null : g.color, spaces: [...(g.spaces ?? [])] });
     }
     const live = new Set(spaces().map((w) => w.id));
     for (const g of byName.values()) {
@@ -579,9 +586,8 @@ export default class Spaces extends View {
   row({ w, i, g, tree }, t, groups) {
     const on = w.active;
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
-    const colors = shared("space.colors") ?? {};
-    const color = colors[w.id] ?? "ansi6";
-    const fill = color.startsWith("#") ? color : (GROUP_MARK[color] ?? t[color]);
+    const colors = readColorMap(shared("space.colors"));
+    const fill = resolveColor(colors[w.id], t, resolveColor("ansi6", t));
     const myGroup = groups ? groupOf(groups, w.id) : null;
     return v_flex()
       .relative()
@@ -635,7 +641,7 @@ export default class Spaces extends View {
           .gap(9)
           .items_center()
           .when(Boolean(tree), el => el.pl(22).child(svg(uiIcon("branch.svg")).size(13).flex_none().text_color(t.dim)))
-          .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child([...w.name][0]?.toUpperCase() ?? "?")))
+          .when(!tree, el => el.child(h_flex().id("space-avatar-" + w.id).size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").cursor_pointer().tooltip("Change space color").on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.color(w); }).child([...w.name][0]?.toUpperCase() ?? "?")))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),
       );
@@ -660,11 +666,12 @@ export default class Spaces extends View {
   render() {
     const t = theme();
     const collapsed = narrow();
-    const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
+    const palette = PALETTE;
     const sp = spaces();
     const ids = new Set(sp.map(p => p.id));
-    const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
-    let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
+    const colors = readColorMap(shared("space.colors"));
+    const kept = Object.fromEntries(Object.entries(colors).filter(([id]) => ids.has(id)));
+    let changed = Object.keys(kept).length !== Object.keys(colors).length;
     for (const p of sp) {
       if (kept[p.id] || p.name === "~") continue;
       const uses = c => Object.values(kept).filter(v => v === c).length;

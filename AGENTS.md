@@ -11,6 +11,7 @@ This repository is a feature-based suite of Herdr views. `main.js` dispatches `p
 Run commands from this repository root.
 
 - Check the dispatcher syntax: `node --check main.js`.
+- Run unit tests: `node --test tests/*.test.mjs`.
 - Validate the mod in Herdr: `herdr-app check ~/.config/herdr-app/mods/bmods`.
 - Inspect the loaded mod and any error: `herdr-app status`.
 - Typecheck editor diagnostics: `tsc --project jsconfig.json --noEmit` when TypeScript is installed; no standalone typecheck script is configured.
@@ -45,7 +46,7 @@ Herdr hot-reloads saved source files, and a broken save leaves the last good mod
 - Run `herdr-app check ~/.config/herdr-app/mods/bmods` and `herdr-app status` after each source change; inspect any generated `*.error` file.
 - Exercise the selected view and its later async states in the running app because `herdr-app check` does not cover every render or deferred path.
 - Preserve existing public view names and shared/local-storage keys; update layouts and documentation in the same change when a public contract changes.
-- No test runner, lint command, CI workflow, branch policy, or commit convention is configured in this repository; do not claim those checks ran.
+- Tests use Node's built-in test runner; no lint command, CI workflow, branch policy, or commit convention is configured in this repository.
 - Commit, push, rewrite history, or publish the mod only when the person explicitly requests it.
 
 ## Security Policy

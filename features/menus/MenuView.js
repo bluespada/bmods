@@ -66,6 +66,7 @@ function items(p, git) {
       if (!g) return [];
       return [
         ["Rename", "space-group-rename", { id: g.id }],
+        ["Color…", "space-group-color", { id: g.id }],
         [g.collapsed ? "Expand" : "Collapse", "space-group-toggle", { id: g.id }],
         ["Ungroup (spaces stay)", "space-group-ungroup", { id: g.id }],
       ];
@@ -75,6 +76,7 @@ function items(p, git) {
       const inGroup = groups.find((g) => (g.spaces ?? []).includes(tg.id));
       return [
         ["Rename", "space.rename", { id: tg.id }],
+        ["Color…", "space-color", { id: tg.id }],
         ...(git ? [["New worktree", "worktree", { space: tg.id, action: "new" }], ["Open worktree", "worktree", { space: tg.id, action: "open" }]] : []),
         ...(git === "linked" ? [["Remove worktree", "worktree", { space: tg.id, action: "remove" }]] : []),
         [inGroup ? `Move from ${inGroup.name}…` : "Move to group…", "space-group", { space: tg.id }],
@@ -95,6 +97,7 @@ function items(p, git) {
 
 function menuIcon(command) {
   if (command === "space-group-rename") return uiIcon("square-pen.svg");
+  if (command === "space-color" || command === "space-group-color") return uiIcon("settings.svg");
   if (command === "space-group-toggle") return uiIcon("chevron-down.svg");
   if (command === "space-group-ungroup") return uiIcon("archive.svg");
   if (command === "space-group-delete") return uiIcon("x.svg");
@@ -133,6 +136,11 @@ export default class Menu extends View {
     if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
     else if (it[1] === "space-group") openOverlay({ mod: "bmods", kind: "dialog", width: 360, props: { view: "space-group", ...it[2] } });
     else if (it[1] === "space-group-rename") openOverlay({ mod: "bmods", kind: "dialog", width: 360, props: { view: "space-group", rename: it[2].id } });
+    else if (it[1] === "space-color" || it[1] === "space-group-color") {
+      const group = it[1] === "space-group-color";
+      const target = group ? getGroups().find((g) => g.id === it[2].id) : spaces().find((s) => s.id === it[2].id);
+      openOverlay({ mod: "bmods", kind: "dialog", width: 340, props: { view: "color-picker", kind: group ? "group" : "space", id: it[2].id, title: (target?.name ?? (group ? "Group" : "Space")) + " color" } });
+    }
     else if (it[1] === "space-group-toggle") setGroups( getGroups().map((g) => g.id === it[2].id ? { ...g, collapsed: !g.collapsed } : g)), closeOverlay(props()?.overlay);
     else if (it[1] === "space-group-ungroup" || it[1] === "space-group-delete") setGroups( getGroups().filter((g) => g.id !== it[2].id)), closeOverlay(props()?.overlay);
     else run(it[1], it[2]);
