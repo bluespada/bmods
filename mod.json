@@ -1,4 +1,10 @@
 {
   "place": "none",
-  "title": "bmods"
+  "title": "bmods",
+  "overlay": {
+    "kind": "dialog",
+    "frame": "none",
+    "width": 940,
+    "height": 650
+  }
 }

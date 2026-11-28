@@ -26,7 +26,7 @@ Treat `jsconfig.json` and Herdr's generated declarations as the type contract. R
 - Use JSDoc `@typedef`, `@param`, `@returns`, and `@template` for props, state, records, callbacks, and utility return values.
 - Type mutable view state with an explicit class-level `@typedef` and `@type {State}` instance-field declarations initialized in `init`.
 - Do not edit generated `*.d.ts` files or treat generated feature-local copies as independent API sources.
-- Keep `main.js` as a dispatcher; preserve `spaces`, `tabs`, `explorer`, `status`, `space-group`, `menu`, `git`, `color-picker`, and `main-menu` in `VIEWS`.
+- Keep `main.js` as a dispatcher; preserve `spaces`, `tabs`, `explorer`, `status`, `space-group`, `menu`, `git`, `color-picker`, `main-menu`, `settings`, and `sidebar-footer` in `VIEWS`.
 - Give every feature an `index.js` public entry point and keep feature-specific state, models, and presentation helpers inside that feature.
 - Use `features/` for feature implementations, `shared/` only for behavior needed by at least two features, and `assets/` for icon access and icon resources.
 - Extend Herdr's `View` and use `gpui-kit`/`gpui-base` builders with `theme()` colors rather than DOM, HTML, CSS, or hard-coded theme colors.

@@ -11,7 +11,8 @@ features/
 ├── explorer/     Combined Files / Changes / History view and file tree
 ├── git/          Read-only Git changes, history, and diff rendering
 ├── status/       Status bar and panel toggles
-├── main-menu/    Reserved empty sidebar section above Spaces
+├── main-menu/    Reserved section and sidebar footer
+├── settings/     Searchable settings dialog
 └── menus/        Space, group, tab, and terminal context menus
 
 shared/
@@ -27,7 +28,9 @@ Each feature exposes an `index.js` entry point. Keep feature state and feature-s
 
 ## Stable view names
 
-The dispatcher keeps the existing public names: `spaces`, `tabs`, `explorer`, `status`, `space-group`, and `menu`. It also exposes `git` as a standalone read-only Git panel, `color-picker` for space and group colors, and the reserved empty `main-menu` section. Layout files do not need to change when implementation files move.
+The dispatcher keeps the existing public names: `spaces`, `tabs`, `explorer`, `status`, `space-group`, and `menu`. It also exposes `git` as a standalone read-only Git panel, `color-picker` for space and group colors, the reserved `main-menu` section, and `sidebar-footer`. Opening `bmods` as an overlay without an explicit view selects `settings`; normal copies still default to `spaces`.
+
+`Ctrl+,` and the sidebar **Settings** row open the same centered settings dialog. The implementation stays in `features/settings/`; no separate settings mod or dedicated settings pane is required.
 
 Space avatars open their color picker when clicked; groups expose **Color…** in their right-click menu. Group folders default to the theme's muted text gray, and **Reset** restores that default. Space colors keep their automatic assignment until changed or reset.
 

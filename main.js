@@ -11,6 +11,8 @@ import Menu from "./features/menus/index.js";
 import GitPanelView from "./features/git/GitPanelView.js";
 import ColorPicker from "./features/colors/index.js";
 import MainMenu from "./features/main-menu/index.js";
+import Settings from "./features/settings/index.js";
+import SidebarFooter from "./features/main-menu/SidebarFooter.js";
 
 const VIEWS = {
   "spaces": Spaces,
@@ -22,12 +24,25 @@ const VIEWS = {
   "git": GitPanelView,
   "color-picker": ColorPicker,
   "main-menu": MainMenu,
+  "settings": Settings,
+  "sidebar-footer": SidebarFooter,
 };
 
+/**
+ * @param {Record<string, unknown> | null | undefined} p
+ * @returns {string}
+ */
+function requestedView(p) {
+  if (typeof p?.view === "string" && p.view) return p.view;
+  return typeof p?.overlay === "string" && p.overlay.length > 0 ? "settings" : "spaces";
+}
+
 export default class Bmods extends View {
+  /** @param {Record<string, unknown> | null} p @param {import("gpui-kit").Context} cx */
   init(p, cx) {
-    const view = (p && p.view) || (props() || {}).view || "spaces";
+    const view = requestedView(p ?? props());
     const Component = VIEWS[view] ?? Spaces;
+    /** @type {View} */
     this.inner = new Component();
     this.view = VIEWS[view] ? view : "spaces";
     if (typeof this.inner.init === "function") this.inner.init(p, cx);
@@ -38,7 +53,7 @@ export default class Bmods extends View {
   }
 
   render(cx) {
-    const view = (props() || {}).view || "spaces";
+    const view = requestedView(props());
     if (view !== this.view) {
       const Component = VIEWS[view] ?? Spaces;
       this.inner = new Component();
