@@ -10,6 +10,7 @@ import SpaceGroup from "./features/spaces/space-group.js";
 import Menu from "./features/menus/index.js";
 import GitPanelView from "./features/git/GitPanelView.js";
 import ColorPicker from "./features/colors/index.js";
+import MainMenu from "./features/main-menu/index.js";
 
 const VIEWS = {
   "spaces": Spaces,
@@ -20,6 +21,7 @@ const VIEWS = {
   "menu": Menu,
   "git": GitPanelView,
   "color-picker": ColorPicker,
+  "main-menu": MainMenu,
 };
 
 export default class Bmods extends View {
