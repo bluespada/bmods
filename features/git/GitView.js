@@ -1,8 +1,10 @@
-import { View, div, image } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { iconForFile } from "../../vsicons.js";
+import { formatCommitDate, graphLineSpans, graphPageRows, layoutCommitGraph, parseCommitGraph } from "./graph.js";
+import { GRAPH_ENABLED } from "./graph-feature.js";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, v_resizable, resizable_panel } from "gpui-base";
 import { exec, readTextFile, watchFolder, theme, settings } from "herdr";
-import { fileIcon } from "../../assets/icons.js";
+import { fileIcon, uiIcon } from "../../assets/icons.js";
 import { workspaceLocation } from "../../shared/workspace.js";
 // Read-only git panel: uncommitted changes plus commit history. No staging, no commits.
 
@@ -12,6 +14,15 @@ const gitKey = () => JSON.stringify(gitLocation());
 // the folder watch would see it, and every refresh would start the next one.
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 const countLines = (text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
+const GRAPH_PAGE = 100;
+const GRAPH_COLUMNS = [{ name: "Graph", width: 112 }, { name: "Description", width: 310 }, { name: "Date", width: 70 }, { name: "Author", width: 116 }, { name: "Commit", width: 76 }];
+const GRAPH_LANE_COLORS = ["ansi4", "ansi2", "ansi3", "ansi5", "ansi6", "ansi1"];
+
+/** @param {string} text @param {number} width @returns {string} */
+function fitText(text, width) {
+  const characters = Array.from(text);
+  return characters.length > width ? characters.slice(0, Math.max(0, width - 1)).join("") + "…" : text;
+}
 
 // Text draws a tab as nothing: pad each to the next 4-column stop.
 const untab = (text) => text.replace(/[^\t]*\t/g, (s) => s.slice(0, -1).padEnd((s.length - 1) - (s.length - 1) % 4 + 4));
@@ -35,6 +46,9 @@ export class GitView extends View {
     this.tab = "changes";
     this.files = []; this.rows = []; this.diffWidth = 300;
     this.commits = []; this.sha = null; this.crows = []; this.cdiffWidth = 300; this.cinfo = null; this.cfiles = []; this.openCommitFile = null; this.frows = []; this.fdiffWidth = 300;
+    /** @type {import("./graph.js").GraphRow[]} */
+    this.graphRows = [];
+    this.graphError = null; this.graphLoading = false; this.graphLoadingMore = false; this.graphPage = 0; this.graphHasMore = false; this.graphCommitCount = 0;
     this.error = null; this.herror = null; this.limited = false; this.hpage = 0; this.hasMoreHistory = false; this.loadingMore = false;
     this.refresh(cx);
     cx.timer.every(10000, (cx) => this.refresh(cx));
@@ -61,6 +75,7 @@ export class GitView extends View {
       this.context = context; this.root = null; this.files = []; this.open = null;
       this.setLines([]); this.error = null; this.herror = null;
       this.commits = []; this.sha = null; this.crows = []; this.cinfo = null; this.cfiles = []; this.openCommitFile = null; this.frows = [];
+      this.graphRows = []; this.graphError = null; this.graphLoading = false; this.graphLoadingMore = false; this.graphPage = 0; this.graphHasMore = false; this.graphCommitCount = 0;
       this.watched = null; this.closed = false; this.limited = false; this.hpage = 0; this.hasMoreHistory = false; this.loadingMore = false;
     }
     if (!cwd) return;
@@ -70,8 +85,10 @@ export class GitView extends View {
       try {
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
         if (gitKey() !== context) return;
-        if (top.code !== 0) { this.root = null; this.files = []; this.setLines([]); this.open = null; this.error = "Not a git repository"; return; }
+        if (top.code !== 0) { this.root = null; this.graphRows = []; this.graphCommitCount = 0; this.graphHasMore = false; this.graphError = "Not a git repository"; this.files = []; this.setLines([]); this.open = null; this.error = "Not a git repository"; return; }
         const root = top.stdout.trim();
+        this.root = root; this.on = on;
+        this.refreshGraph(cx);
         const git = (args) => exec("git", [...READ, ...args], { cwd: root, on });
         const status = await git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]);
         if (status.code !== 0) throw new Error(status.stderr);
@@ -102,7 +119,7 @@ export class GitView extends View {
           files.push({ path, status: s, fresh, add: stat.add, del: stat.del, binary: stat.binary });
         }
         if (gitKey() !== context) return;
-        this.root = root; this.on = on; this.hasHead = head.code === 0; this.files = files; this.limited = entries.length > 1000; this.error = null;
+        this.hasHead = head.code === 0; this.files = files; this.limited = entries.length > 1000; this.error = null;
         this.watch(root, cx);
         if (this.open && !files.some((f) => f.path === this.open)) { this.open = null; this.setLines([]); }
         if (!this.open && !this.closed && files.length) this.open = files[0].path;
@@ -167,11 +184,78 @@ export class GitView extends View {
         this.hasMoreHistory = out.length > 100;
         this.commits = out.slice(0, 100);
         this.herror = null;
-        if (this.sha && !this.commits.some((c) => c.sha === this.sha)) {
+        if (this.sha && !this.commits.some((c) => c.sha === this.sha) && !this.graphRows.some((c) => c.kind === "commit" && c.sha === this.sha)) {
           this.sha = null; this.crows = []; this.cinfo = null; this.cfiles = []; this.openCommitFile = null; this.frows = [];
         }
       } catch (e) { if (gitKey() === context) this.herror = String(e); }
       finally { this.hloading = false; cx.notify(); }
+    });
+  }
+
+  /** @param {number} page @returns {string[]} */
+  graphArgs(page) {
+    return ["log", "--graph", "--decorate=full", "--no-color", "--all", "--pretty=tformat:<R>%H%x1f%P%x1f%D%x1f%an%x1f%aI%x1f%s", "-n", String(GRAPH_PAGE + 1), "--skip=" + (page * GRAPH_PAGE)];
+  }
+
+  /**
+   * @param {import("./graph.js").GraphRow[]} rows
+   * @param {number} page
+   */
+  appendGraphRows(rows, page) {
+    const fresh = graphPageRows(rows, GRAPH_PAGE);
+    const count = fresh.filter((row) => row.kind === "commit").length;
+    this.graphRows = this.graphRows.concat(fresh);
+    this.graphCommitCount += count;
+    this.graphPage = page;
+    this.graphHasMore = this.graphCommitCount < rows.filter((row) => row.kind === "commit").length || fresh.length < rows.length;
+  }
+
+  /** @param {import("gpui-kit").Context} cx */
+  loadMoreGraph(cx) {
+    if (!GRAPH_ENABLED || this.graphLoadingMore || !this.graphHasMore || !this.root) return;
+    this.graphLoadingMore = true;
+    const context = this.context, root = this.root, on = this.on, page = this.graphPage + 1;
+    cx.spawn(async (cx) => {
+      try {
+        const log = await exec("git", [...READ, ...this.graphArgs(page)], { cwd: root, on });
+        if (gitKey() !== context || this.graphPage !== page - 1) return;
+        if (log.code !== 0) throw new Error(log.stderr);
+        this.appendGraphRows(parseCommitGraph(log.stdout), page);
+        this.graphError = null;
+      } catch (e) { if (this.context === context) this.graphError = String(e); }
+      finally { if (this.context === context) { this.graphLoadingMore = false; cx.notify(); } }
+    });
+  }
+
+  /** @param {import("gpui-kit").Context} cx */
+  refreshGraph(cx) {
+    if (!GRAPH_ENABLED) {
+      this.graphRows = [];
+      this.graphCommitCount = 0;
+      this.graphHasMore = false;
+      this.graphLoading = false;
+      this.graphLoadingMore = false;
+      this.graphError = null;
+      return;
+    }
+    if (this.graphLoading || !this.root) return;
+    const context = gitKey();
+    if (context !== this.context) return;
+    this.graphLoading = true;
+    const root = this.root, on = this.on;
+    cx.spawn(async (cx) => {
+      try {
+        const log = await exec("git", [...READ, ...this.graphArgs(0)], { cwd: root, on });
+        if (gitKey() !== context) return;
+        if (log.code !== 0) throw new Error(log.stderr);
+        const rows = parseCommitGraph(log.stdout);
+        this.graphRows = graphPageRows(rows, GRAPH_PAGE);
+        this.graphCommitCount = this.graphRows.filter((row) => row.kind === "commit").length;
+        this.graphPage = 0;
+        this.graphHasMore = this.graphCommitCount < rows.filter((row) => row.kind === "commit").length || this.graphRows.length < rows.length;
+        this.graphError = null;
+      } catch (e) { if (this.context === context) { this.graphRows = []; this.graphCommitCount = 0; this.graphHasMore = false; this.graphError = String(e); } }
+      finally { if (this.context === context) { this.graphLoading = false; cx.notify(); } }
     });
   }
 
@@ -490,6 +574,132 @@ export class GitView extends View {
     if (!shown.length) box = box.child(div().absolute().top(6).px(12).text_color(t.dim).child(this.openCommitFile ? "Loading file diff..." : "Loading full diff..."));
     return box;
   }
+  /** @param {import("./graph.js").GraphItem} item @param {import("./graph.js").GraphLayout} layout @param {Array<{lane: number, startY: number, endY: number}>} spans @param {Record<string, string>} t */
+  graphRow(item, layout, spans, t) {
+    const row = item.row;
+    let el = h_flex().id("git-graph-" + item.key).w_full().h(item.height).min_w(0).items_center().whitespace_nowrap();
+    if (item.kind === "commit") {
+      el = el.cursor_pointer().on_click((_e, cx) => this.openCommit(row.sha, cx)).hover((style) => style.bg(t.hover));
+      if (row.sha === this.sha) el = el.bg(t.selected);
+    }
+    el = el.child(this.graphLanes(item, t, spans));
+    if (item.kind === "commit") {
+      el = el.child(div().w(GRAPH_COLUMNS[1].width).flex_none().h_full().min_w(0).px(8).child(this.graphDescription(row, t)));
+      el = el.child(div().w(GRAPH_COLUMNS[2].width).flex_none().h_full().px(8).items_center().text_size(10).text_color(t.dim).child(formatCommitDate(row.date)));
+      el = el.child(div().w(GRAPH_COLUMNS[3].width).flex_none().h_full().px(8).items_center().text_size(10).text_color(t.muted).child(div().max_w(100).min_w(0).truncate().child(row.author)));
+      el = el.child(div().w(GRAPH_COLUMNS[4].width).flex_none().h_full().px(8).items_center().font_family(settings().font_family || "JetBrains Mono").text_size(9.5).text_color(t.dim).child(row.short));
+    }
+    return el;
+  }
+
+  /**
+   * @param {import("./graph.js").GraphItem} item
+   * @param {Record<string, string>} t
+   * @param {Array<{lane: number, startY: number, endY: number}>} spans
+   * @returns {import("gpui-kit").Element}
+   */
+  graphLanes(item, t, spans) {
+    const font = settings().font_family || "JetBrains Mono";
+    const cells = [];
+    for (let lane = 0; lane < 12; lane++) {
+      const symbol = item.graph[lane] ?? " ";
+      const color = t[GRAPH_LANE_COLORS[lane % GRAPH_LANE_COLORS.length]];
+      let cell = div().id("git-graph-lane-" + item.key + "-" + lane).w(8).h_full().flex_none().relative().items_center().justify_center().font_family(font).text_size(14).text_color(color);
+      for (const span of spans) {
+        if (span.lane !== lane) continue;
+        const top = Math.max(0, span.startY - item.y);
+        const bottom = Math.min(item.height, span.endY - item.y);
+        if (bottom > top) cell = cell.child(div().absolute().left(3.5).top(top).w(1).h(bottom - top).bg(color));
+      }
+      if (symbol === "*") {
+        const size = item.kind === "commit" && item.row.sha === this.sha ? 8 : 7;
+        const dot = div().absolute().left((8 - size) / 2).top((item.height - size) / 2).w(size).h(size).rounded_full().bg(color);
+        cell = cell.child(item.kind === "commit" && item.row.sha === this.sha ? dot.border_2().border_color(t.background) : dot);
+      } else if (symbol !== " ") cell = cell.child(symbol);
+      cells.push(cell);
+    }
+    return h_flex().w(GRAPH_COLUMNS[0].width).h_full().px(8).flex_none().items_center().children(cells);
+  }
+
+  /**
+   * @param {Record<string, string>} t
+   * @param {import("./graph.js").GraphLayout} layout
+   * @returns {import("gpui-kit").Element}
+   */
+  graphList(t, layout = layoutCommitGraph(this.graphRows, this.sha)) {
+    const width = GRAPH_COLUMNS.reduce((sum, column) => sum + column.width, 0);
+    const spans = graphLineSpans(layout);
+    return v_flex().relative().w(width).h(Math.max(layout.height, 1)).children(layout.items.map((item) => this.graphRow(item, layout, spans, t)));
+  }
+
+  /** @param {Record<string, string>} t */
+  graphColumns(t) {
+    let left = 0;
+    return h_flex().h(28).flex_none().relative().items_center().text_size(11).text_color(t.dim).border_b(1).border_color(t.border)
+      .children(GRAPH_COLUMNS.map((column, index) => {
+        const cell = div().absolute().left(left).top(0).w(column.width).h_full().flex_none().items_center().px(8)
+          .border_r(index < GRAPH_COLUMNS.length - 1 ? 1 : 0).border_color(t.border)
+          .child(index === 0 ? h_flex().gap(4).items_center().child(svg(uiIcon("branch.svg")).size(12)).child(column.name) : column.name);
+        left += column.width;
+        return cell;
+      }));
+  }
+
+  /** @param {import("./graph.js").GraphCommit} row @param {Record<string, string>} t */
+  graphDescription(row, t) {
+    const font = settings().font_family || "JetBrains Mono";
+    let el = h_flex().size_full().min_w(0).gap(6).items_center().whitespace_nowrap();
+    const shownRefs = row.refs.filter((ref) => ref.name !== "HEAD" || row.refs.length === 1).slice(0, 2);
+    for (const ref of shownRefs) {
+      const color = ref.kind === "tag" ? t.ansi3 : ref.kind === "remote" ? t.ansi1 : t.ansi2;
+      const text = ref.kind === "head" ? "HEAD" : ref.name;
+      el = el.child(div().id("git-graph-ref-" + row.sha + "-" + ref.name).flex_none().px(4).py(1).rounded(3).bg(color + "26").border_1().border_color(color + "66").text_size(9.5).font_family(font).text_color(color).child(fitText(text, 28)));
+    }
+    return el.child(div().min_w(0).truncate().font_family(font).text_size(10.5).text_color(t.foreground).child(row.subject || "(no subject)"));
+  }
+
+  /** @param {Record<string, string>} t @returns {import("gpui-kit").Element | null} */
+  graphSelection(t) {
+    if (!this.sha) return null;
+    const row = this.graphRows.find((candidate) => candidate.kind === "commit" && candidate.sha === this.sha);
+    if (!row || row.kind !== "commit") return null;
+    const parents = row.parents.map((parent) => parent.slice(0, 7)).join(", ");
+    const title = h_flex().gap(8).px(10).pt(8).items_center()
+      .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(row.subject || "(no subject)"))
+      .child(this.backRow(t));
+    const meta = h_flex().gap(12).px(10).py(5).text_size(10).text_color(t.dim)
+      .child(div().flex_none().child("Commit " + row.short))
+      .child(div().min_w(0).truncate().child(parents ? "Parents " + parents : "No parents"))
+      .child(div().min_w(0).truncate().child(row.author))
+      .child(div().flex_none().child(formatCommitDate(row.date)));
+    return v_flex().flex_none().border_t(1).border_color(t.border).child(title).child(meta);
+  }
+
+  /** @param {Record<string, string>} t @param {import("gpui-kit").Context} cx @returns {import("gpui-kit").Element} */
+  graphBody(t, cx) {
+    const empty = this.graphError || (this.graphLoading ? "Loading graph..." : "No commits yet");
+    const width = GRAPH_COLUMNS.reduce((sum, column) => sum + column.width, 0);
+    const layout = layoutCommitGraph(this.graphRows, this.sha);
+    const content = this.graphRows.length ? this.graphList(t, layout) : div().h(60).p(12).text_size(12).text_color(t.dim).child(empty);
+    const table = v_flex().w(width).h(Math.max(layout.height + 28, 88)).flex_none().child(this.graphColumns(t)).child(content);
+    const scroller = div().id("git-graph-scroll").size_full().min_h(0).relative().overflow_scroll().child(table)
+      .child(Scrollbar.vertical("git-graph-scroll").absolute().inset_0())
+      .child(Scrollbar.horizontal("git-graph-scroll").absolute().inset_0());
+    const more = this.graphHasMore || this.graphLoadingMore ? [this.graphMoreButton(t, cx)] : [];
+    const footText = this.graphError ? String(this.graphError) : this.graphCommitCount + (this.graphHasMore ? "+" : "") + " commits loaded";
+    const foot = div().flex_none().px(12).py(6).text_size(11).text_color(t.dim).border_t(1).border_color(t.border).child(footText);
+    const selection = this.graphSelection(t);
+    const body = v_flex().size_full().min_h(0).child(scroller).child(v_flex().flex_none().min_h(0).children(more));
+    return (selection ? body.child(selection) : body).child(foot);
+  }
+
+  /** @param {Record<string, string>} t @param {import("gpui-kit").Context} cx @returns {import("gpui-kit").Element} */
+  graphMoreButton(t, cx) {
+    const label = this.graphLoadingMore ? "Loading more commits..." : "Load 100 more commits";
+    let button = h_flex().id("git-graph-more").h(30).flex_none().mx(8).mt(6).px(10).items_center().justify_center().rounded(6).border_1().border_color(t.border).text_size(11);
+    button = this.graphLoadingMore ? button.text_color(t.dim) : button.text_color(t.foreground).bg(t.raised).cursor_pointer().hover((style) => style.bg(t.hover)).on_click((_e, cx) => this.loadMoreGraph(cx));
+    return button.child(label);
+  }
 
   historyDetailBody(t) {
     const fileRows = this.cfiles.length ? this.cfiles.map((f) => this.commitFileRow(f, t)) : [div().p(8).text_color(t.dim).child("No files in this commit")];
@@ -521,8 +731,8 @@ export class GitView extends View {
     } else {
       stats = div().text_size(11).text_color(t.dim).child(this.commits.length + (this.hasMoreHistory ? "+" : "") + " commits");
     }
-    const header = h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border).child(div().font_semibold().child("Git")).when(!this.hideTabs, (el) => el.child(this.tabButton("changes", "Changes")).child(this.tabButton("history", "History")) ).child(div().flex_1()).child(stats);
-    const body = this.tab === "history" ? this.historyBody(t, cx) : this.changesBody(t);
+    const header = h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border).child(div().font_semibold().child("Git")).when(!this.hideTabs, (el) => el.child(this.tabButton("changes", "Changes")).when(GRAPH_ENABLED, (el) => el.child(this.tabButton("graph", "Graph"))).child(this.tabButton("history", "History")) ).child(div().flex_1()).child(stats);
+    const body = this.tab === "history" ? this.historyBody(t, cx) : this.tab === "graph" && GRAPH_ENABLED ? this.graphBody(t, cx) : this.changesBody(t);
     return v_flex().id("exp-git").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13).child(header).child(body);
   }
 }

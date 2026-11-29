@@ -1,21 +1,23 @@
-// Explorer: file tree plus git changes and history in one pane. Material icons.
+// Explorer: file tree plus git changes and history; Graph is currently disabled.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, shared, setShared } from "herdr";
 import { FileTree } from "./FileTreeView.js";
 import { GitView } from "../git/GitView.js";
-import { zedIcon } from "../../assets/icons.js";
+import { uiIcon, zedIcon } from "../../assets/icons.js";
+import { GRAPH_ENABLED } from "../git/graph-feature.js";
 
 const TABS = [
   { id: "files", label: "Files", icon: zedIcon("files.svg"), tint: true },
   { id: "changes", label: "Changes", icon: zedIcon("changes.svg"), tint: true },
+  ...(GRAPH_ENABLED ? [{ id: "graph", label: "Graph", icon: uiIcon("branch.svg"), tint: true }] : []),
   { id: "history", label: "History", icon: zedIcon("history.svg"), tint: true },
 ];
 
 export default class Explorer extends View {
   init(_props, cx) {
     const t0 = shared("explorer.tab");
-    this.tab = (t0 === "files" || t0 === "changes" || t0 === "history") ? t0 : "files";
+    this.tab = (t0 === "files" || t0 === "changes" || t0 === "history" || (GRAPH_ENABLED && t0 === "graph")) ? t0 : "files";
     this.ft = new FileTree();
     this.gv = new GitView();
     this.gv.hideTabs = true;
@@ -23,6 +25,7 @@ export default class Explorer extends View {
     this.gv.init(null, cx);
   }
   pick(id, cx) {
+    if (id === "graph" && !GRAPH_ENABLED) return;
     this.tab = id;
     setShared("explorer.tab", id);
     cx.notify();
@@ -39,14 +42,13 @@ export default class Explorer extends View {
   render(cx) {
     const t = theme();
     if (this.tab === "history") this.gv.tab = "history";
+    else if (this.tab === "graph" && GRAPH_ENABLED) this.gv.tab = "graph";
     else if (this.tab === "changes") this.gv.tab = "changes";
     const head = h_flex().h(42).flex_none().px(10).gap(4).items_center().border_b(1).border_color(t.border)
-      .child(this.tabButton(TABS[0], t))
-      .child(this.tabButton(TABS[1], t))
-      .child(this.tabButton(TABS[2], t));
+      .children(TABS.map((tab) => this.tabButton(tab, t)));
     let body;
     if (this.tab === "files") body = this.ft.render(cx);
-    else body = this.gv.tab === "history" && this.gv.sha ? this.gv.historyDetailBody(t) : this.gv.tab === "history" ? this.gv.historyListBody(t) : this.gv.changesBody(t);
+    else body = this.gv.tab === "history" && this.gv.sha ? this.gv.historyDetailBody(t) : this.gv.tab === "history" ? this.gv.historyListBody(t) : this.gv.tab === "graph" && GRAPH_ENABLED ? this.gv.graphBody(t, cx) : this.gv.changesBody(t);
     const summary = this.ft.file ? null : this.ft.summary(t);
     const frame = v_flex().id("explorer").size_full().min_h(0).rounded(10).overflow_hidden()
       .bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13);
