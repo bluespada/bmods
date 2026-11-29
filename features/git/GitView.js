@@ -509,10 +509,29 @@ export class GitView extends View {
   activeRowsLength(rows) {    return rows.length;
   }
 
-  splitRows(id, top, bottom) {
-    const upper = resizable_panel().size_range(60).child(top);
+  /** @param {string} id @param {import("gpui-kit").Element} top @param {import("gpui-kit").Element} bottom @param {number | null} [topSize] @returns {import("gpui-kit").Element} */
+  splitRows(id, top, bottom, topSize = null) {
+    const upper = topSize === null
+      ? resizable_panel().size_range(60)
+      : resizable_panel().size(topSize).size_range(60, 188).justify_start();
     const lower = resizable_panel().size_range(80).child(bottom);
-    return v_resizable(id).size_full().min_h(0).child(upper).child(lower);
+    return v_resizable(id).size_full().min_h(0).child(upper.child(top)).child(lower);
+  }
+
+  /**
+   * @param {string} id
+   * @param {import("gpui-kit").Element} details
+   * @param {import("gpui-kit").Element} files
+   * @param {import("gpui-kit").Element} diff
+   * @param {number} fileSize
+   * @returns {import("gpui-kit").Element}
+   */
+  historySplit(id, details, files, diff, fileSize) {
+    const detailsPanel = resizable_panel().size(188).size_range(60, 260).justify_start().child(details);
+    const filesPanel = resizable_panel().size(fileSize).size_range(60, 188).justify_start().child(files);
+    const diffPanel = resizable_panel().size_range(80).child(diff);
+    return v_resizable(id).size_full().min_h(0)
+      .child(detailsPanel).child(filesPanel).child(diffPanel);
   }
 
   changesBody(t) {
@@ -705,11 +724,17 @@ export class GitView extends View {
     const fileRows = this.cfiles.length ? this.cfiles.map((f) => this.commitFileRow(f, t)) : [div().p(8).text_color(t.dim).child("No files in this commit")];
     const list = v_flex().id("git-commit-files").absolute().inset_0().overflow_y_scroll().p(6).children(fileRows);
     const listScroll = Scrollbar.vertical("git-commit-files").absolute().inset_0();
-    const listBox = div().size_full().min_h(0).relative().border_b(1).border_color(t.border).child(list).child(listScroll);
-    const head = v_flex().flex_none().border_b(1).border_color(t.border).child(this.backRow(t)).child(this.infoBox(t));
-    const foot = div().flex_none().px(12).py(6).text_size(11).text_color(t.dim).border_t(1).border_color(t.border).child("Read-only - click a file for its diff, drag the divider to resize");
-    const bodySplit = this.splitRows("git-commit-split", listBox, this.commitFileDiffBox(t));
-    return v_flex().size_full().min_h(0).child(head).child(bodySplit).child(foot);
+    const listBox = div().size_full().min_h(0).relative().justify_start().border_b(1).border_color(t.border).child(list).child(listScroll);
+    const info = v_flex().id("git-commit-info-scroll").size_full().min_h(0).overflow_y_scrollbar().child(this.infoBox(t));
+    const infoScroll = Scrollbar.vertical("git-commit-info-scroll").absolute().inset_0();
+    const details = v_flex().id("git-commit-details").size_full().min_h(0).border_b(1).border_color(t.border)
+      .child(this.backRow(t)).child(div().flex_1().min_h(0).relative().child(info).child(infoScroll));
+    const foot = div().id("git-commit-footer").flex_none().px(12).py(6).text_size(11).text_color(t.dim).border_t(1).border_color(t.border).child("Read-only - click a file for its diff, drag either divider to resize");
+    const fileHeight = Math.min(188, Math.max(60, fileRows.length * 28 + 12));
+    const fileSplitId = "git-commit-files-split-" + (this.sha ?? "loading") + "-" + this.cfiles.length;
+    const split = this.historySplit(fileSplitId, details, listBox, this.commitFileDiffBox(t), fileHeight);
+    const content = v_flex().id("git-commit-content").flex_1().min_h(0).overflow_hidden().child(split);
+    return v_flex().size_full().min_h(0).child(content).child(foot);
   }
 
   historyBody(t, cx) {

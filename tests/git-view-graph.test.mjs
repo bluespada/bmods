@@ -27,7 +27,7 @@ function harness({ cwd = "/repo", on = null, root = "/repo", log = logOutput(2),
     on_click(callback) { this.click = callback; return this; }
     id(value) { this.identifier = value; return this; }
     w(value) { this.widthValue = value; return this; }
-    size() { return this; }
+    size(value) { this.initialSize = value; return this; }
     w_full() { return this; }
     h_full() { return this; }
     h(value) { this.heightValue = value; return this; }
@@ -48,11 +48,12 @@ function harness({ cwd = "/repo", on = null, root = "/repo", log = logOutput(2),
     pt() { return this; }
     pb() { return this; }
     gap() { return this; }
-    flex_none() { return this; }
+    flex_none() { this.flexFixed = true; return this; }
     flex() { return this; }
-    flex_1() { return this; }
+    flex_1() { this.flexGrow = 1; return this; }
     size_full() { return this; }
-    min_h() { return this; }
+    size_range(minimum, maximum) { this.minimumSize = minimum; this.maximumSize = maximum ?? Infinity; return this; }
+    min_h(value) { this.minimumHeight = value; return this; }
     min_w() { return this; }
     max_w() { return this; }
     items_center() { return this; }
@@ -72,7 +73,12 @@ function harness({ cwd = "/repo", on = null, root = "/repo", log = logOutput(2),
     mx() { return this; }
     my() { return this; }
     overflow_scroll() { return this; }
+    overflow_y_scroll() { this.scrollableY = true; return this; }
+    overflow_y_scrollbar() { this.scrollableY = true; return this; }
+    overflow_x_scrollbar() { return this; }
+    viewport_from_layout() { return this; }
     overflow_hidden() { return this; }
+    justify_start() { this.justification = "start"; return this; }
   }
   const factories = ["div", "h_flex", "v_flex"];
   const context = vm.createContext({
@@ -80,7 +86,7 @@ function harness({ cwd = "/repo", on = null, root = "/repo", log = logOutput(2),
     GRAPH_ENABLED: graphEnabled,
     svg: () => new Element(), image: () => new Element(),
     Scrollbar: { vertical: () => new Element(), horizontal: () => new Element() },
-    v_virtual_list: () => new Element(), v_resizable: () => new Element(), resizable_panel: () => new Element(),
+    v_virtual_list: () => new Element(), v_resizable: (id) => new Element().id(id), resizable_panel: () => new Element(),
     iconForFile: (name) => name, fileIcon: (name) => name, uiIcon: (name) => name,
     workspaceLocation: () => ({ cwd: state.cwd, on: state.on, space: "space" }),
     theme: () => ({ ansi4: "#3388ff", ansi3: "#ffaa33", ansi1: "#ff4466", ansi2: "#22aa66", foreground: "#ffffff", background: "#111111", selected: "#223344", hover: "#334455", dim: "#888888", muted: "#aaaaaa", border: "#444444", raised: "#222222" }),
@@ -325,3 +331,157 @@ test("should_open_the_existing_read_only_commit_detail_when_a_graph_commit_is_cl
   rendered.click(undefined, cx);
   assert.deepEqual(state.opened, [{ sha: row.sha, context: cx }]);
 });
+
+test("should_fit_all_history_panes_in_one_resizable_column", () => {
+  const { view } = harness();
+  view.sha = SHA_A;
+  view.cfiles = [];
+  view.crows = [];
+
+  const body = view.historyDetailBody(themeForHistory());
+  const content = body.childValues[0];
+  const split = content.childValues[0];
+
+  assert.deepEqual(body.childValues.map((child) => child.identifier), ["git-commit-content", "git-commit-footer"]);
+  assert.equal(content.identifier, "git-commit-content");
+  assert.equal(content.flexGrow, 1);
+  assert.equal(content.minimumHeight, 0);
+  assert.equal(split.childValues.length, 3);
+  assert.deepEqual(split.childValues.map((panel) => panel.minimumSize), [60, 60, 80]);
+});
+
+test("should_make_the_commit_details_resizable_when_viewing_history", () => {
+  const { view } = harness();
+  view.sha = SHA_A;
+  view.cinfo = null;
+  view.cfiles = [];
+  view.crows = [];
+
+  const body = view.historyDetailBody(themeForHistory());
+  const detailsPanel = body.childValues[0].childValues[0].childValues[0];
+
+  assert.equal(detailsPanel.initialSize, 188);
+  assert.equal(detailsPanel.minimumSize, 60);
+  assert.equal(detailsPanel.justification, "start");
+  assert.equal(detailsPanel.childValues[0].identifier, "git-commit-details");
+});
+
+test("should_keep_long_commit_messages_inside_a_scrollable_details_panel", () => {
+  const { view } = harness();
+  view.sha = SHA_A;
+  view.cinfo = { sha: SHA_A, subject: "Subject", body: "A very long commit message\n".repeat(50), author: "Ada", email: "ada@example.com", date: "2026-11-29" };
+  view.cfiles = [];
+  view.crows = [];
+
+  const body = view.historyDetailBody(themeForHistory());
+  const details = body.childValues[0].childValues[0].childValues[0].childValues[0];
+  const infoArea = details.childValues[1].childValues[0];
+
+  assert.equal(infoArea.identifier, "git-commit-info-scroll");
+  assert.equal(infoArea.scrollableY, true);
+  assert.equal(infoArea.childValues.length, 1);
+});
+
+test("should_keep_the_commit_file_list_and_diff_independently_resizable", () => {
+  const { view } = harness();
+  view.sha = SHA_A;
+  view.cinfo = null;
+  view.cfiles = [];
+  view.crows = [];
+
+  const body = view.historyDetailBody(themeForHistory());
+  const split = body.childValues[0].childValues[0];
+
+  assert.equal(split.identifier, "git-commit-files-split-" + SHA_A + "-0");
+  assert.deepEqual(split.childValues.map((panel) => panel.minimumSize), [60, 60, 80]);
+});
+
+test("should_describe_both_history_dividers_in_the_footer", () => {
+  const { view } = harness();
+  view.sha = SHA_A;
+  view.cinfo = null;
+  view.cfiles = [];
+  view.crows = [];
+
+  const body = view.historyDetailBody(themeForHistory());
+
+  assert.deepEqual(body.childValues.map((child) => child.identifier), ["git-commit-content", "git-commit-footer"]);
+  assert.deepEqual(body.childValues[1].childValues, ["Read-only - click a file for its diff, drag either divider to resize"]);
+});
+
+test("should_size_the_commit_file_pane_to_its_rows_when_the_list_is_short", () => {
+  const { view } = harness();
+  view.sha = SHA_A;
+  view.cfiles = [{ path: "one.js" }, { path: "two.js" }];
+  view.crows = [];
+
+  const body = view.historyDetailBody(themeForHistory());
+  const filesPanel = body.childValues[0].childValues[0].childValues[1];
+
+  assert.equal(filesPanel.initialSize, 68);
+  assert.equal(filesPanel.maximumSize, 188);
+});
+
+test("should_cap_the_initial_commit_file_height_when_the_list_is_long", () => {
+  const { view } = harness();
+  view.sha = SHA_A;
+  view.cfiles = Array.from({ length: 20 }, (_, index) => ({ path: "file-" + index + ".js" }));
+  view.crows = [];
+
+  const body = view.historyDetailBody(themeForHistory());
+  const filesPanel = body.childValues[0].childValues[0].childValues[1];
+
+  assert.equal(filesPanel.initialSize, 188);
+  assert.equal(filesPanel.maximumSize, 188);
+});
+
+test("should_top_align_the_file_list_and_reserve_the_diff_height", () => {
+  const { view } = harness();
+  view.sha = SHA_A;
+  view.cfiles = [];
+  view.crows = [];
+
+  const body = view.historyDetailBody(themeForHistory());
+  const split = body.childValues[0].childValues[0];
+  const filesPanel = split.childValues[1];
+  const filesBox = filesPanel.childValues[0];
+  const diffPanel = split.childValues[2];
+
+  assert.equal(filesBox.justification, "start");
+  assert.equal(filesPanel.justification, "start");
+  assert.equal(filesPanel.initialSize, 60);
+  assert.deepEqual([filesPanel.minimumSize, filesPanel.maximumSize, diffPanel.minimumSize], [60, 188, 80]);
+});
+
+test("should_recalculate_the_file_pane_height_when_commit_files_finish_loading", () => {
+  const { view } = harness();
+  view.sha = SHA_A;
+  view.cfiles = [];
+  view.crows = [];
+
+  const loadingBody = view.historyDetailBody(themeForHistory());
+  view.cfiles = [{ path: "one.js" }, { path: "two.js" }, { path: "three.js" }];
+  const loadedBody = view.historyDetailBody(themeForHistory());
+  const loadedPanel = loadedBody.childValues[0].childValues[0].childValues[1];
+
+  assert.equal(loadingBody.childValues[0].childValues[0].identifier, "git-commit-files-split-" + SHA_A + "-0");
+  assert.equal(loadedBody.childValues[0].childValues[0].identifier, "git-commit-files-split-" + SHA_A + "-3");
+  assert.equal(loadedPanel.initialSize, 96);
+});
+
+test("should_keep_the_loaded_file_pane_identity_stable_across_redraws", () => {
+  const { view } = harness();
+  view.sha = SHA_A;
+  view.cfiles = [{ path: "one.js" }];
+  view.crows = [];
+
+  const firstBody = view.historyDetailBody(themeForHistory());
+  const secondBody = view.historyDetailBody(themeForHistory());
+
+  assert.equal(firstBody.childValues[0].childValues[0].identifier, secondBody.childValues[0].childValues[0].identifier);
+  assert.equal(secondBody.childValues[0].childValues[0].childValues[1].initialSize, 60);
+});
+
+function themeForHistory() {
+  return { ansi4: "#3388ff", ansi3: "#ffaa33", ansi1: "#ff4466", ansi2: "#22aa66", foreground: "#ffffff", background: "#111111", selected: "#223344", hover: "#334455", dim: "#888888", muted: "#aaaaaa", border: "#444444", raised: "#222222" };
+}
