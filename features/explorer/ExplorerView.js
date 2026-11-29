@@ -47,8 +47,11 @@ export default class Explorer extends View {
     let body;
     if (this.tab === "files") body = this.ft.render(cx);
     else body = this.gv.tab === "history" && this.gv.sha ? this.gv.historyDetailBody(t) : this.gv.tab === "history" ? this.gv.historyListBody(t) : this.gv.changesBody(t);
+    const summary = this.ft.file ? null : this.ft.summary(t);
     const frame = v_flex().id("explorer").size_full().min_h(0).rounded(10).overflow_hidden()
       .bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13);
-    return frame.child(head).child(v_flex().flex_1().min_h(0).child(body));
+    frame.child(head);
+    if (summary) frame.child(summary);
+    return frame.child(v_flex().flex_1().min_h(0).child(body));
   }
 }

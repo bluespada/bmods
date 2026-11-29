@@ -156,7 +156,7 @@ export class FileTree extends View {
       if (this.context) this.saved.set(this.context.key, { folders: this.folders, file: this.file });
       const saved = this.saved.get(next);
       this.context = { key: next, cwd, on, ignored: null }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
-      this.pending = new Set(); this.changed = {}; this.agg = {}; this.show(null); this.watched = null; this.error = null; this.limited = false;
+      this.pending = new Set(); this.changed = {}; this.agg = {}; this.branch = null; this.show(null); this.watched = null; this.error = null; this.limited = false;
       this.loading = false;
       if (saved?.file) this.show(saved.file, cx);
     }
@@ -275,11 +275,11 @@ export class FileTree extends View {
     return fileIcon("folder.svg");
   }
 
-  // The strip above the tree: branch, distance from upstream, and what the
+  // Shared Explorer strip: branch, distance from upstream, and what the
   // working tree holds, as a proportion bar plus a legend.
   summary(t) {
     const files = Object.values(this.changed);
-    if (!files.length && !this.branch) return null;
+    if (!files.length) return null;
     let add = 0, del = 0, fresh = 0, modified = 0, removed = 0, conflicted = 0;
     for (const info of files) {
       add += info.add; del += info.del;
@@ -304,6 +304,7 @@ export class FileTree extends View {
     const segment = (n, color) => n > 0 ? div().h(3).flex_shrink_0().flex_grow(n).flex_basis(0).rounded(2).bg(color) : div();
     const bar = h_flex().px(9).pt(5).gap(0).h(4).children([
       segment(modified, t.ansi3), segment(fresh, t.ansi2), segment(removed, t.ansi1), segment(conflicted, t.blocked),
+      segment(del, t.ansi1),
       div().flex_grow(0).flex_none().min_w(0),
     ]);
     const legend = (n, color, label) => n > 0
@@ -401,9 +402,7 @@ export class FileTree extends View {
   render(cx) {
     if (fileKey() !== this.context?.key) this.refresh(cx);
     const t = theme();
-    const summary = this.summary(t);
     return v_flex().id("exp-files").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
-      .when(!this.file && Boolean(summary), el => el.child(summary))
       .when(Boolean(this.file), el => el.child(h_flex().h(26).flex_none().px(10).gap(6).items_center().border_b(1).border_color(t.border)
         .child(div().id("files-back").w(14).cursor_pointer().text_size(12).text_color(t.muted).on_click((_e, cx) => { this.show(null); cx.notify(); }).child("←"))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(this.file ?? ""))))
