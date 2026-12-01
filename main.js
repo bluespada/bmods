@@ -8,6 +8,8 @@ import Explorer from "./features/explorer/index.js";
 import StatusPanels from "./features/status/index.js";
 import SpaceGroup from "./features/spaces/space-group.js";
 import Menu from "./features/menus/index.js";
+import Switcher from "./features/menus/SwitcherView.js";
+import Agents from "./features/agents/index.js";
 import GitPanelView from "./features/git/GitPanelView.js";
 import ColorPicker from "./features/colors/index.js";
 import MainMenu from "./features/main-menu/index.js";
@@ -21,6 +23,8 @@ const VIEWS = {
   "status": StatusPanels,
   "space-group": SpaceGroup,
   "menu": Menu,
+  "spaces-switcher": Switcher,
+  "agents": Agents,
   "git": GitPanelView,
   "color-picker": ColorPicker,
   "main-menu": MainMenu,

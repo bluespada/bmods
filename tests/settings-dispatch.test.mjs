@@ -25,6 +25,8 @@ function harness(initialProps) {
     StatusPanels: feature("status"),
     SpaceGroup: feature("space-group"),
     Menu: feature("menu"),
+    Switcher: feature("spaces-switcher"),
+    Agents: feature("agents"),
     GitPanelView: feature("git"),
     ColorPicker: feature("color-picker"),
     MainMenu: feature("main-menu"),
