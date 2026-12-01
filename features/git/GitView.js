@@ -1,10 +1,12 @@
 import { View, div, image, svg } from "gpui-kit";
 import { iconForFile } from "../../vsicons.js";
 import { formatCommitDate, graphLineSpans, graphPageRows, layoutCommitGraph, parseCommitGraph } from "./graph.js";
+import { groupByDate, parseHistoryLine, relativeAge } from "./history-cards.js";
+import { resolveRadius } from "../../shared/radius.js";
 import { GRAPH_ENABLED } from "./graph-feature.js";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, v_resizable, resizable_panel } from "gpui-base";
-import { exec, readTextFile, watchFolder, theme, settings } from "herdr";
-import { fileIcon, uiIcon } from "../../assets/icons.js";
+import { exec, readTextFile, watchFolder, theme, settings, layout } from "herdr";
+import { fileIcon, uiIcon, zedIcon } from "../../assets/icons.js";
 import { workspaceLocation } from "../../shared/workspace.js";
 // Read-only git panel: uncommitted changes plus commit history. No staging, no commits.
 
@@ -13,6 +15,18 @@ const gitKey = () => JSON.stringify(gitLocation());
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
 // the folder watch would see it, and every refresh would start the next one.
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * A day as "Dec 1, 2026". The runtime has no Intl, so the parts come from Date.
+ * @param {number} ms
+ * @returns {string}
+ */
+function formatDay(ms) {
+  const day = new Date(ms);
+  return MONTHS[day.getMonth()] + " " + day.getDate() + ", " + day.getFullYear();
+}
+
 const countLines = (text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
 const GRAPH_PAGE = 100;
 const GRAPH_COLUMNS = [{ name: "Graph", width: 112 }, { name: "Description", width: 310 }, { name: "Date", width: 70 }, { name: "Author", width: 116 }, { name: "Commit", width: 76 }];
@@ -45,7 +59,7 @@ export class GitView extends View {
   init(_props, cx) {
     this.tab = "changes";
     this.files = []; this.rows = []; this.diffWidth = 300;
-    this.commits = []; this.sha = null; this.crows = []; this.cdiffWidth = 300; this.cinfo = null; this.cfiles = []; this.openCommitFile = null; this.frows = []; this.fdiffWidth = 300;
+    this.commits = []; this.sha = null; this.crows = []; this.cdiffWidth = 300; this.cinfo = null; this.cfiles = []; this.openCommitFile = null; this.frows = []; this.fdiffWidth = 300; this.copied = null;
     /** @type {import("./graph.js").GraphRow[]} */
     this.graphRows = [];
     this.graphError = null; this.graphLoading = false; this.graphLoadingMore = false; this.graphPage = 0; this.graphHasMore = false; this.graphCommitCount = 0;
@@ -138,16 +152,10 @@ export class GitView extends View {
     this.loadingMore = true;
     cx.spawn(async (cx) => {
       try {
-        const log = await exec("git", [...READ, "log", "--pretty=format:%H%x00%an%x00%ad%x00%s", "--date=short", "-n", "101", "--skip=" + (page * 100)], { cwd: root, on });
+        const log = await exec("git", [...READ, "log", "--pretty=format:%H%x1f%an%x1f%ad%x1f%s%x1f%b%x00", "--date=short", "-n", "101", "--skip=" + (page * 100)], { cwd: root, on });
         if (gitKey() !== context || this.hpage !== page - 1) return;
         if (log.code !== 0) throw new Error(log.stderr);
-        const out = [];
-        for (const line of log.stdout.split("\n")) {
-          if (!line) continue;
-          const parts = line.split("\0");
-          if (!parts[0]) continue;
-          out.push({ sha: parts[0], short: parts[0].slice(0, 7), author: parts[1] || "", date: parts[2] || "", msg: parts.slice(3).join("\0") });
-        }
+        const out = log.stdout.split("\u0000").map(parseHistoryLine).filter(Boolean);
         this.hasMoreHistory = out.length > 100;
         this.commits = this.commits.concat(out.slice(0, 100));
         this.hpage = page;
@@ -169,18 +177,10 @@ export class GitView extends View {
         if (top.code !== 0) { this.commits = []; this.sha = null; this.crows = []; this.cinfo = null; this.cfiles = []; this.herror = "Not a git repository"; return; }
         const root = top.stdout.trim();
         const page = this.hpage || 0;
-        const log = await exec("git", [...READ, "log", "--pretty=format:%H%x00%an%x00%ad%x00%s", "--date=short", "-n", "101", "--skip=" + (page * 100)], { cwd: root, on });
+        const log = await exec("git", [...READ, "log", "--pretty=format:%H%x1f%an%x1f%ad%x1f%s%x1f%b%x00", "--date=short", "-n", "101", "--skip=" + (page * 100)], { cwd: root, on });
         if (gitKey() !== context) return;
         if (log.code !== 0) throw new Error(log.stderr);
-        const out = [];
-        const rawLines = log.stdout.split("\n");
-        for (const line of rawLines) {
-          if (!line) continue;
-          const parts = line.split("\0");
-          const sha = parts[0];
-          if (!sha) continue;
-          out.push({ sha, short: sha.slice(0, 7), author: parts[1] || "", date: parts[2] || "", msg: parts.slice(3).join("\0") });
-        }
+        const out = log.stdout.split("\u0000").map(parseHistoryLine).filter(Boolean);
         this.hasMoreHistory = out.length > 100;
         this.commits = out.slice(0, 100);
         this.herror = null;
@@ -413,7 +413,7 @@ export class GitView extends View {
   tabButton(id, label) {
     const t = theme();
     const on = this.tab === id;
-    const el = div().id("git-tab-" + id).h(26).px(10).flex().items_center().rounded(6).text_size(12);
+    const el = div().id("git-tab-" + id).h(26).px(10).flex().items_center().rounded(0).text_size(12);
     const styled = on ? el.bg(t.selected).text_color(t.foreground) : el.bg(t.chrome).text_color(t.muted);
     return styled.hover((s) => s.bg(t.hover)).cursor_pointer().on_click((_e, cx) => { this.tab = id; cx.notify(); }).child(label);
   }
@@ -422,7 +422,7 @@ export class GitView extends View {
     const parts = f.path.split("/");
     const name = parts.pop();
     const dir = parts.length ? parts.join("/") + "/" : "";
-    let row = h_flex().id("gitchange-" + f.path).h(28).flex_none().px(8).gap(8).items_center().rounded(7).cursor_pointer();
+    let row = h_flex().id("gitchange-" + f.path).h(28).flex_none().px(8).gap(8).items_center().rounded(0).cursor_pointer();
     if (this.open === f.path) row = row.bg(t.selected);
     row = row.hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.pick(f.path, cx));
     let badge = t.blocked;
@@ -437,7 +437,7 @@ export class GitView extends View {
   }
 
   backRow(t) {
-    let row = h_flex().id("gitcommit-back").h(28).flex_none().px(8).gap(8).items_center().rounded(7).cursor_pointer();
+    let row = h_flex().id("gitcommit-back").h(28).flex_none().px(8).gap(8).items_center().rounded(0).cursor_pointer();
     row = row.hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.backToHistory(cx));
     row = row.child(div().text_size(13).text_color(t.muted).child("<-"));
     row = row.child(div().text_size(12).text_color(t.muted).child("All commits"));
@@ -465,7 +465,7 @@ export class GitView extends View {
     const parts = f.path.split("/");
     const name = parts.pop();
     const dir = parts.length ? parts.join("/") + "/" : "";
-    let row = h_flex().id("gitcfile-" + f.path).h(28).flex_none().px(8).gap(8).items_center().rounded(7).cursor_pointer();
+    let row = h_flex().id("gitcfile-" + f.path).h(28).flex_none().px(8).gap(8).items_center().rounded(0).cursor_pointer();
     if (this.openCommitFile === f.path) row = row.bg(t.selected);
     row = row.hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.pickCommitFile(f.path, cx));
     row = row.child(div().w(14).text_size(11).text_color(f.binary ? t.dim : t.muted).child(f.binary ? "B" : "M"));
@@ -478,16 +478,58 @@ export class GitView extends View {
     return row;
   }
 
-  commitRow(c, t) {
+  // One commit as a card: the subject, the body it explains, the short sha and a
+  // copy control, then who committed it and how long ago. The day is a heading
+  // above its cards, so a long history reads as a log rather than a table.
+  commitCard(c, t, now) {
     const font = settings().font_family || "JetBrains Mono";
-    let row = h_flex().id("gitcommit-" + c.sha).h(30).flex_none().px(8).gap(8).items_center().rounded(7).cursor_pointer();
-    if (this.sha === c.sha) row = row.bg(t.selected);
-    row = row.hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.openCommit(c.sha, cx));
-    row = row.child(div().text_size(11).font_family(font).text_color(t.dim).child(c.short));
-    row = row.child(div().flex_1().min_w(0).truncate().child(c.msg));
-    row = row.child(div().text_size(11).text_color(t.dim).child(c.author));
-    row = row.child(div().text_size(11).text_color(t.dim).child(c.date));
-    return row;
+    const selected = this.sha === c.sha;
+    const when = c.date ? relativeAge(now - Date.parse(c.date)) : "";
+    // Reading order: who and when on top (quiet), the subject, then the body that
+    // explains it. The hash and copy sit on their own line so the subject keeps the width.
+    let card = v_flex()
+      .id("gitcommit-" + c.sha)
+      .flex_none()
+      .w_full()
+      .min_w(0)
+      .gap(6)
+      .px(10)
+      .pt(8)
+      .pb(9)
+      .rounded(resolveRadius(layout()).card)
+      .border_1()
+      .border_color(selected ? t.accent : t.border)
+      .bg(selected ? t.selected : t.raised)
+      .cursor_pointer();
+    card = card.hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.openCommit(c.sha, cx));
+    card = card.child(
+      h_flex().w_full().min_w(0).gap(6).items_center()
+        .child(div().flex_none().text_size(10.5).font_medium().text_color(t.muted).child(c.author || "unknown"))
+        .when(Boolean(when), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child("committed " + when)))
+        .child(div().flex_1())
+        .child(div().flex_none().text_size(10).font_family(font).text_color(t.dim).child(c.short))
+        .child(div().id("gitcopy-" + c.sha).flex_none().px(5).py(1).rounded(resolveRadius(layout()).chip).text_size(10).text_color(t.dim)
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Copy commit hash")
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(c.sha); this.copied = c.sha; cx.notify(); })
+          .child(this.copied === c.sha ? "copied" : "copy")),
+    );
+    card = card.child(div().w_full().min_w(0).text_size(12.5).line_height("17px").text_color(t.foreground).child(c.subject));
+    if (c.body) {
+      card = card.child(div().w_full().min_w(0).text_size(11.5).line_height("16px").text_color(t.dim).child(c.body.length > 400 ? c.body.slice(0, 400) + "…" : c.body));
+    }
+    return card;
+  }
+
+  // The day a card falls under: "Commits on Dec 1, 2026".
+  dayHeading(date, t) {
+    const parsed = date ? Date.parse(date) : NaN;
+    const label = Number.isNaN(parsed)
+      ? date || "Unknown date"
+      : formatDay(parsed);
+    return h_flex().w_full().flex_none().pt(12).pb(5).gap(6).items_center()
+      .child(svg(zedIcon("history.svg")).size(11).flex_none().text_color(t.dim))
+      .child(div().text_size(11).text_color(t.dim).child("Commits on " + label));
   }
 
   diffList(listId, diffId, rows, width, emptyHint, t) {
@@ -557,7 +599,13 @@ export class GitView extends View {
 
   historyListBody(t, cx) {
     const empty = this.herror || (this.hloading ? "Loading history..." : "No commits yet");
-    const listRows = this.commits.length ? this.commits.map((c) => this.commitRow(c, t)) : [div().p(8).text_size(12).text_color(t.dim).child(empty)];
+    const now = Date.now();
+    const listRows = this.commits.length
+      ? groupByDate(this.commits).flatMap((group) => [
+          this.dayHeading(group.date, t),
+          ...group.commits.map((c) => div().pb(6).child(this.commitCard(c, t, now))),
+        ])
+      : [div().p(8).text_size(12).text_color(t.dim).child(empty)];
     const moreRow = this.hasMoreHistory || this.loadingMore ? [this.moreButton(t, cx)] : [];
     const endRow = !this.hasMoreHistory && !this.loadingMore && this.commits.length ? [div().p(8).text_size(11).text_color(t.dim).child("All commits loaded")] : [];
     const list = v_flex().id("git-history-list").absolute().inset_0().overflow_y_scroll().p(6).children(listRows.concat(moreRow).concat(endRow));
@@ -574,7 +622,7 @@ export class GitView extends View {
 
   moreButton(t, cx) {
     const label = this.loadingMore ? "Loading more commits..." : "Load 100 more commits";
-    let btn = h_flex().id("git-history-more").h(32).flex_none().mx(6).my(4).px(10).gap(8).items_center().justify_center().rounded(8).border_1().border_color(t.border).text_size(12);
+    let btn = h_flex().id("git-history-more").h(32).flex_none().mx(6).my(4).px(10).gap(8).items_center().justify_center().rounded(0).border_1().border_color(t.border).text_size(12);
     btn = this.loadingMore ? btn.text_color(t.dim) : btn.text_color(t.foreground).bg(t.raised).hover((s) => s.bg(t.hover)).cursor_pointer().on_click((_e, c) => this.loadMoreHistory(c));
     return btn.child(label);
   }
@@ -632,7 +680,7 @@ export class GitView extends View {
       }
       if (symbol === "*") {
         const size = item.kind === "commit" && item.row.sha === this.sha ? 8 : 7;
-        const dot = div().absolute().left((8 - size) / 2).top((item.height - size) / 2).w(size).h(size).rounded_full().bg(color);
+        const dot = div().absolute().left((8 - size) / 2).top((item.height - size) / 2).w(size).h(size).rounded(0).bg(color);
         cell = cell.child(item.kind === "commit" && item.row.sha === this.sha ? dot.border_2().border_color(t.background) : dot);
       } else if (symbol !== " ") cell = cell.child(symbol);
       cells.push(cell);
@@ -672,7 +720,7 @@ export class GitView extends View {
     for (const ref of shownRefs) {
       const color = ref.kind === "tag" ? t.ansi3 : ref.kind === "remote" ? t.ansi1 : t.ansi2;
       const text = ref.kind === "head" ? "HEAD" : ref.name;
-      el = el.child(div().id("git-graph-ref-" + row.sha + "-" + ref.name).flex_none().px(4).py(1).rounded(3).bg(color + "26").border_1().border_color(color + "66").text_size(9.5).font_family(font).text_color(color).child(fitText(text, 28)));
+      el = el.child(div().id("git-graph-ref-" + row.sha + "-" + ref.name).flex_none().px(4).py(1).rounded(0).bg(color + "26").border_1().border_color(color + "66").text_size(9.5).font_family(font).text_color(color).child(fitText(text, 28)));
     }
     return el.child(div().min_w(0).truncate().font_family(font).text_size(10.5).text_color(t.foreground).child(row.subject || "(no subject)"));
   }
@@ -715,7 +763,7 @@ export class GitView extends View {
   /** @param {Record<string, string>} t @param {import("gpui-kit").Context} cx @returns {import("gpui-kit").Element} */
   graphMoreButton(t, cx) {
     const label = this.graphLoadingMore ? "Loading more commits..." : "Load 100 more commits";
-    let button = h_flex().id("git-graph-more").h(30).flex_none().mx(8).mt(6).px(10).items_center().justify_center().rounded(6).border_1().border_color(t.border).text_size(11);
+    let button = h_flex().id("git-graph-more").h(30).flex_none().mx(8).mt(6).px(10).items_center().justify_center().rounded(0).border_1().border_color(t.border).text_size(11);
     button = this.graphLoadingMore ? button.text_color(t.dim) : button.text_color(t.foreground).bg(t.raised).cursor_pointer().hover((style) => style.bg(t.hover)).on_click((_e, cx) => this.loadMoreGraph(cx));
     return button.child(label);
   }
@@ -749,7 +797,7 @@ export class GitView extends View {
     for (const f of this.files) { add += f.add; del += f.del; }
     let stats;
     if (this.tab === "changes") {
-      const badge = div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(this.files.length + " files");
+      const badge = div().px(5).py(1).rounded(0).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(this.files.length + " files");
       const plus = div().text_size(11).text_color(t.ansi2).child("+" + add);
       const minus = div().text_size(11).text_color(t.ansi1).child("-" + del);
       stats = h_flex().gap(8).items_center().child(badge).child(plus).child(minus);
