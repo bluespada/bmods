@@ -96,7 +96,7 @@ export default class ColorPicker extends View {
   swatch(color, t) {
     const hex = resolveColor(color, t, "#808080");
     const active = rgbToHex(this.rgbValue()) === normalizeHex(hex);
-    return div().id("color-swatch-" + color).size(28).rounded(7).bg(hex).border_1().border_color(active ? t.foreground : t.border).cursor_pointer()
+    return div().id("color-swatch-" + color).size(28).rounded(0).bg(hex).border_1().border_color(active ? t.foreground : t.border).cursor_pointer()
       .hover((s) => s.border_color(t.foreground))
       .on_click((_e, cx) => this.choose(hex, cx));
   }
@@ -107,16 +107,16 @@ export default class ColorPicker extends View {
       .child(div().w(14).text_size(11).font_semibold().text_color(tint).child(name.toUpperCase()))
       .child(Slider.new(state).flex_1().min_w(0).child(
         SliderTrack.new(state).w_full().h(22).flex().items_center().child(
-          SliderIndicator.new(state).relative().w_full().h(5).rounded(3).bg(t.border)
-            .range_style((fill) => fill.rounded(3).bg(tint))
-            .child(SliderThumb.new(state).size(13).rounded(7).bg(tint).border_1().border_color(t.popover)),
+          SliderIndicator.new(state).relative().w_full().h(5).rounded(0).bg(t.border)
+            .range_style((fill) => fill.rounded(0).bg(tint))
+            .child(SliderThumb.new(state).size(13).rounded(0).bg(tint).border_1().border_color(t.popover)),
         ),
       ))
       .child(div().w(28).text_size(11).text_color(t.muted).child(String(this.rgb[name]).padStart(3, "0")));
   }
 
   button(id, label, primary, action, t) {
-    return div().id(id).h(30).px(12).flex().items_center().justify_center().rounded(7).text_size(12).font_medium().cursor_pointer()
+    return div().id(id).h(30).px(12).flex().items_center().justify_center().rounded(0).text_size(12).font_medium().cursor_pointer()
       .bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
       .hover((s) => s.opacity(0.9)).on_click(action).child(label);
   }
@@ -128,7 +128,7 @@ export default class ColorPicker extends View {
     return v_flex().id("color-picker").track_focus(this.handle).w_full().min_h(0).p(14).gap(12).bg(t.popover).text_size(12.5).text_color(t.foreground)
       .on_key_down((e, cx) => { if (e.key === "escape") closeOverlay(props()?.overlay); })
       .child(h_flex().gap(9).items_center()
-        .child(div().size(30).rounded(8).bg(preview).border_1().border_color(t.border))
+        .child(div().size(30).rounded(0).bg(preview).border_1().border_color(t.border))
         .child(v_flex().flex_1().min_w(0).gap(1)
           .child(div().font_semibold().child(this.title))
           .child(div().text_size(11).text_color(t.dim).truncate().child(target?.name ?? "Missing target"))))
@@ -136,9 +136,9 @@ export default class ColorPicker extends View {
       .child(v_flex().gap(2).children(CHANNELS.map((name, index) => this.channel(name, this.sliders[index], t))))
       .child(h_flex().h(32).gap(8).items_center()
         .child(div().text_size(11).text_color(t.muted).child("Hex"))
-        .child(div().id("color-hex").flex_1().min_w(0).h_full().px(9).flex().items_center().rounded(7).border_1().border_color(t.border).bg(t.background).cursor_text()
+        .child(div().id("color-hex").flex_1().min_w(0).h_full().px(9).flex().items_center().rounded(0).border_1().border_color(t.border).bg(t.background).cursor_text()
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.hex).w_full().text_size(12).text_color(t.foreground)))
-        .child(div().size(26).rounded(6).bg(preview).border_1().border_color(t.border)))
+        .child(div().size(26).rounded(0).bg(preview).border_1().border_color(t.border)))
       .child(h_flex().gap(8)
         .child(this.button("color-reset", "Reset", false, (_e, cx) => this.reset(cx), t).flex_1())
         .child(this.button("color-cancel", "Cancel", false, (_e, cx) => closeOverlay(props()?.overlay), t).flex_1())

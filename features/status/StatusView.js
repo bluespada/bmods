@@ -48,7 +48,7 @@ export default class StatusPanels extends View {
     const panel = find(root, "panel");
     const body = find(root, "panel-body");
     const on = panel && !panel.hidden && body?.active === id;
-    return h_flex().id(`status-${id}`).h(22).px(7).flex_none().gap(5).items_center().rounded(6)
+    return h_flex().id(`status-${id}`).h(22).px(7).flex_none().gap(5).items_center().rounded(0)
       .text_size(11.8).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
       .hover((s) => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -65,7 +65,7 @@ export default class StatusPanels extends View {
     return h_flex().size_full().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
       .when(Boolean(space?.branch), (el) => el.child(label("branch", space.branch)))
-      .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} agents`)
+      .child(h_flex().gap(6).items_center().child(div().size(6).rounded(0).bg(t.dim)).child(`${list.length} agents`)
         .when(needs > 0, (el) => el.child(div().text_color(t.blocked).child(`\u00b7 ${needs} needs you`))))
       .child(div().flex_1())
       .child(this.panelButton("explorer", uiIcon("tree.svg"), "Explorer"));

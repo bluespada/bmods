@@ -32,7 +32,7 @@ export default class Explorer extends View {
   }
   tabButton(tab, t) {
     const on = this.tab === tab.id;
-    let el = h_flex().id("exp-tab-" + tab.id).h(26).px(8).gap(6).flex_none().items_center().rounded(6).text_size(12);
+    let el = h_flex().id("exp-tab-" + tab.id).h(26).px(8).gap(6).flex_none().items_center().rounded(0).text_size(12);
     el = on ? el.bg(t.selected).text_color(t.foreground) : el.text_color(t.muted);
     return el.hover((s) => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
       .on_click((_e, cx) => this.pick(tab.id, cx))
@@ -50,7 +50,7 @@ export default class Explorer extends View {
     if (this.tab === "files") body = this.ft.render(cx);
     else body = this.gv.tab === "history" && this.gv.sha ? this.gv.historyDetailBody(t) : this.gv.tab === "history" ? this.gv.historyListBody(t) : this.gv.tab === "graph" && GRAPH_ENABLED ? this.gv.graphBody(t, cx) : this.gv.changesBody(t);
     const summary = this.ft.file ? null : this.ft.summary(t);
-    const frame = v_flex().id("explorer").size_full().min_h(0).rounded(10).overflow_hidden()
+    const frame = v_flex().id("explorer").size_full().min_h(0).rounded(0).overflow_hidden()
       .bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13);
     frame.child(head);
     if (summary) frame.child(summary);

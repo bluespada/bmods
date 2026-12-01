@@ -11,7 +11,7 @@ export default class SidebarFooter extends View {
   row(id, icon, label, action) {
     const t = theme();
     const narrow = collapsed();
-    return h_flex().id(id).h(28).px(8).gap(9).items_center().rounded(8)
+    return h_flex().id(id).h(28).px(8).gap(9).items_center().rounded(0)
       .when(narrow, (el) => el.relative().w(32).px(0).justify_center().tooltip(label))
       .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action)

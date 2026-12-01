@@ -301,7 +301,7 @@ export class FileTree extends View {
     if (del > 0) bits.push(div().flex_none().text_size(11).text_color(t.ansi1).child("-" + del));
     const row1 = h_flex().px(9).pt(6).gap(8).items_center().children(bits);
     // Each kind takes its share of the bar; a sliver still shows.
-    const segment = (n, color) => n > 0 ? div().h(3).flex_shrink_0().flex_grow(n).flex_basis(0).rounded(2).bg(color) : div();
+    const segment = (n, color) => n > 0 ? div().h(3).flex_shrink_0().flex_grow(n).flex_basis(0).rounded(0).bg(color) : div();
     const bar = h_flex().px(9).pt(5).gap(0).h(4).children([
       segment(modified, t.ansi3), segment(fresh, t.ansi2), segment(removed, t.ansi1), segment(conflicted, t.blocked),
       segment(del, t.ansi1),
@@ -309,7 +309,7 @@ export class FileTree extends View {
     ]);
     const legend = (n, color, label) => n > 0
       ? h_flex().flex_none().gap(4).items_center().text_size(10)
-        .child(div().size(7).rounded(2).bg(color))
+        .child(div().size(7).rounded(0).bg(color))
         .child(div().text_color(t.muted).child(n + " " + label))
       : null;
     const row3 = h_flex().px(9).pt(5).pb(6).gap(9).items_center().children([
@@ -376,7 +376,7 @@ export class FileTree extends View {
     // A folder with changed files under it stands out, the way an editor marks
     // a dirty buffer: the row is tinted, the counts say how much.
     const dirty = entry.dir && Boolean(this.agg[path]);
-    return h_flex().id(`file-${path}`).h(ROW_H).flex_none().pl(6 + depth * INDENT).pr(8).gap(6).items_center().rounded(6)
+    return h_flex().id(`file-${path}`).h(ROW_H).flex_none().pl(6 + depth * INDENT).pr(8).gap(6).items_center().rounded(0)
       .cursor_pointer()
       .when(selected, el => el.bg(t.selected))
       .when(!selected && dirty, el => el.bg(t.raised))
