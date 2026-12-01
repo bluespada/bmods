@@ -31,6 +31,21 @@ export function groupColor(group, theme) {
   return normalizeHex(color) ?? theme[color] ?? theme.muted;
 }
 
+/**
+ * The color a group's dot shows, or null when nobody gave it one (or it still
+ * carries a legacy auto-assigned token): those rows draw no dot at all.
+ * @param {{ color?: string | null } | null | undefined} group
+ * @param {Record<string, string>} theme
+ * @returns {string | null}
+ */
+export function groupDot(group, theme) {
+  const color = group?.color;
+  if (typeof color !== "string" || !color) return null;
+  const hex = normalizeHex(color);
+  if (hex) return hex;
+  return theme?.[color] ?? null;
+}
+
 export function groupLabel(group) {
   return `${group.name} (${(group.spaces ?? []).length})`;
 }

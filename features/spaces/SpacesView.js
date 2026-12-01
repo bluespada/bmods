@@ -5,13 +5,13 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 import { uiIcon } from "../../assets/icons.js";
 import { findLayoutNode } from "../../shared/layout.js";
 import { getGroups, setGroups, groupOf, groupColor, groupLabel, GROUP_MARK } from "./groups.js";
 import { PALETTE, readColorMap, resolveColor } from "../../shared/colors.js";
 import { spacePlace as place, spaceWhere as where, pathBase as base } from "./model.js";
-import { glyph, tone } from "./presentation.js";
+import { glyph, tone, sessionCount, sessionTone } from "./presentation.js";
 
 const find = findLayoutNode;
 
@@ -271,6 +271,11 @@ export default class Spaces extends View {
     });
   }
 
+  // The compact switcher: one line per group, folded or open, then loose spaces.
+  switcher() {
+    openOverlay({ mod: "bmods", kind: "popup", width: 260, height: 380, props: { view: "spaces-switcher" } });
+  }
+
   menu(w) {
     // A popup is as tall as its items; height is only the most.
     openOverlay({ mod: "bmods", kind: "popup", width: 200, height: 260, props: { view: "menu", tab: "space", target: { id: w.id } } });
@@ -434,8 +439,9 @@ export default class Spaces extends View {
     const draw = (r) => (collapsed ? this.compact(r, t) : this.row(r, t));
     const groups = this.readGroups();
     const groupedIds = new Set(groups.flatMap((g) => g.spaces ?? []));
-    const groupHead = (g, gi) => h_flex().id(`group-${g.id}`).h(26).flex_none().pl(collapsed ? 0 : 8).pr(collapsed ? 0 : 4).gap(7).items_center().rounded(7).text_size(11).text_color(t.muted)
-      .when(collapsed, (el) => el.mt(4).h(26).w(RAIL_CELL).justify_center().items_center().rounded(6).tooltip(`${g.name} (${(g.spaces ?? []).length})`).child(svg(uiIcon("folder.svg")).size(15).flex_none().text_color(groupColor(g, t))))
+    const attention = (g) => (g.collapsed ? ["blocked", "done"].find((s) => rows.some((r) => (g.spaces ?? []).includes(r.w.id) && r.w.status === s)) ?? null : null);
+    const groupHead = (g, gi) => h_flex().id(`group-${g.id}`).h(26).flex_none().pl(collapsed ? 0 : 8).pr(collapsed ? 0 : 4).gap(7).items_center().rounded(0).text_size(11).text_color(t.muted)
+      .when(collapsed, (el) => el.mt(4).h(26).w(RAIL_CELL).justify_center().items_center().rounded(0).tooltip(`${g.name} (${(g.spaces ?? []).length})`).child(svg(uiIcon("folder.svg")).size(15).flex_none().text_color(groupColor(g, t))))
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .when(this.pressed && this.overGroup === g.id, (el) => el.bg(t.selected))
       .on_mouse_move((_e, cx) => {
@@ -458,11 +464,13 @@ export default class Spaces extends View {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.groupMenu(g.id, cx); })
       .when(!collapsed, (el) => el.child(svg(uiIcon("folder.svg")).size(14).flex_none().text_color(groupColor(g, t))))
       .when(!collapsed, (el) => el
-        .child(div().flex_1().truncate().child(groupLabel(g)))
-        .child(div().px(4).rounded(4).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .child(div().flex_1().min_w(0).truncate().font_medium().child(g.name))
+        .when(Boolean(attention(g)), (el) => el.child(div().flex_none().text_color(tone(t, attention(g))).child(glyph(attention(g)))))
+        .when(Boolean(g.collapsed) && (g.spaces ?? []).length > 0, (el) => el.child(div().flex_none().text_size(10).text_color(t.dim).child(String((g.spaces ?? []).length))))
+        .child(div().px(4).rounded(0).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
           .tooltip("New space in this group")
           .on_click((_e, cx) => { cx.stop_propagation(); this.newSpaceInGroup(g.id, cx); }).child("+"))
-        .child(div().px(4).rounded(4).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.ansi1))
+        .child(div().px(4).rounded(0).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.ansi1))
           .tooltip("Ungroup all (spaces stay)")
           .on_click((_e, cx) => { cx.stop_propagation(); this.removeGroup(g.id); cx.notify(); }).child("×")))
       .when(!collapsed, (el) => el.child(svg(uiIcon(`chevron-${g.collapsed ? "right" : "down"}.svg`)).size(11).flex_none()));
@@ -482,7 +490,7 @@ export default class Spaces extends View {
       if (collapsed) return [railCell(groupHead(g, gi))];
       const indented = (r) => v_flex().pl(16).pr(4).children([draw(r)]);
       const emptyHint = (!g.collapsed && !mine.length) ? [v_flex().pl(16).pr(4).child(
-        h_flex().h(26).flex_none().px(8).items_center().rounded(7).text_size(11.5).text_color(t.dim)
+        h_flex().h(26).flex_none().px(8).items_center().rounded(0).text_size(11.5).text_color(t.dim)
           .child("Drop a space here"))] : [];
       const items = [groupHead(g, gi), ...(g.collapsed ? [] : mine.length ? mine.map(indented) : emptyHint)];
       const first = g.collapsed ? -1 : mine.findIndex(r => r.w.active);
@@ -506,9 +514,9 @@ export default class Spaces extends View {
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
       const folded = this.folded.has(m);
       const icon = svg(uiIcon(`${m ? "server" : "monitor"}.svg`)).size(13).flex_none();
-      const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
+      const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(0).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
       const head = h_flex().id(`machine-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
-        .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
+        .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(0).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
         .cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => {
           if (collapsed && login) { openOverlay({ mod: "bmods", kind: "dialog", width: 940, height: 650, props: { view: "settings", section: "machines" } }); return; }
@@ -530,15 +538,15 @@ export default class Spaces extends View {
               .tooltip(repair?.error || "This machine was rebuilt or replaced. Click to connect to the new one.")
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
-          .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
+          .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(0).hover(s => s.bg(t.hover).text_color(t.foreground))
             .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
-          .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
+          .child(div().size(6).rounded(0).flex_none().bg(connected ? t.ansi2 : t.dim))
           .child(svg(uiIcon(`chevron-${folded ? "right" : "down"}.svg`)).size(11).flex_none()));
-      const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
+      const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(0)
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => run("space.new", { machine: m ?? "" }))
-        .when(collapsed, el => el.w(RAIL_CELL).rounded(6).justify_center().tooltip(`New space on ${m ?? "this computer"}`)
-          .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
+        .when(collapsed, el => el.w(RAIL_CELL).rounded(0).justify_center().tooltip(`New space on ${m ?? "this computer"}`)
+          .child(h_flex().size(18).rounded(0).border_1().border_color(t.dim).items_center().justify_center()
             .child(svg(uiIcon("plus.svg")).size(10))))
         .when(!collapsed, el => el.child(svg(uiIcon("plus.svg")).size(12)).child("New space there"));
       if (!collapsed && rebuilt) { before += 1; return [head]; }
@@ -547,7 +555,7 @@ export default class Spaces extends View {
         .child(div().text_size(11).text_color(t.blocked).child("needs a login: run"))
         .child(h_flex().gap(5).items_center()
           .child(div().flex_1().min_w(0).truncate().tooltip(login).text_size(11).text_color(t.muted).child(login))
-          .child(div().id(`machine-login-copy-${m}`).flex_none().px(5).py(2).rounded(4)
+          .child(div().id(`machine-login-copy-${m}`).flex_none().px(5).py(2).rounded(0)
             .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
@@ -576,11 +584,25 @@ export default class Spaces extends View {
       .gap(5)
       .justify_end()
       .items_center()
-      .text_size(11.5)
+      .text_size(11)
       .text_color(t.dim)
       .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
-      .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
-      .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
+      .when(g.ahead > 0, (el) => el.child(div().flex_none().text_size(9.5).font_medium().text_color(t.ansi2).opacity(0.9).child(`\u2191${g.ahead}`)))
+      .when(g.behind > 0, (el) => el.child(div().flex_none().text_size(9.5).font_medium().text_color(t.ansi1).opacity(0.9).child(`\u2193${g.behind}`)));
+  }
+
+  // How many agent sessions a space has, on its avatar's corner: a solid dot in the
+  // color of the most urgent session, quiet while they are all idle. A hairline in
+  // the row's own color separates it from the avatar without a heavy ring.
+  sessionBadge(n, status, selected, t, inline = false) {
+    const loud = status === "blocked" || status === "done" || status === "working";
+    const badge = h_flex().h(12).min_w(12).px(n > 9 ? 3 : 0).rounded_full()
+      .bg(loud ? tone(t, status) : t.dim)
+      .items_center().justify_center()
+      .text_size(8.5).font_semibold().text_color(t.chrome)
+      .child(String(n));
+    return div().when(!inline, (el) => el.absolute().top(-5).right(-6)).when(inline, (el) => el.ml(-5))
+      .flex_none().child(badge);
   }
 
   row({ w, i, g, tree }, t, groups) {
@@ -589,6 +611,9 @@ export default class Spaces extends View {
     const colors = readColorMap(shared("space.colors"));
     const fill = resolveColor(colors[w.id], t, resolveColor("ansi6", t));
     const myGroup = groups ? groupOf(groups, w.id) : null;
+    const mine = agents().filter((a) => a.space === w.id);
+    const sessions = sessionCount(mine);
+    const urgent = sessionTone(mine, shared("agents.unread"));
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -596,7 +621,7 @@ export default class Spaces extends View {
       .h(rowHeight({ tree }))
       .flex_none()
       .justify_center()
-      .rounded(8)
+      .rounded(0)
       .when(on, (el) => el.bg(t.selected))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
@@ -641,8 +666,11 @@ export default class Spaces extends View {
           .gap(9)
           .items_center()
           .when(Boolean(tree), el => el.pl(22).child(svg(uiIcon("branch.svg")).size(13).flex_none().text_color(t.dim)))
-          .when(!tree, el => el.child(h_flex().id("space-avatar-" + w.id).size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").cursor_pointer().tooltip("Change space color").on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.color(w); }).child([...w.name][0]?.toUpperCase() ?? "?")))
-          .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
+          .when(Boolean(tree) && sessions > 0, el => el.child(this.sessionBadge(sessions, urgent, on, t, true)))
+          .when(!tree, el => el.child(div().relative().size(18).flex_none()
+            .child(h_flex().id("space-avatar-" + w.id).size_full().rounded(0).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").cursor_pointer().tooltip("Change space color").on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.color(w); }).child([...w.name][0]?.toUpperCase() ?? "?"))
+            .when(sessions > 0, el => el.child(this.sessionBadge(sessions, urgent, on, t)))))
+          .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_size(12.5).text_color(t.foreground).child(w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),
       );
   }
@@ -653,7 +681,7 @@ export default class Spaces extends View {
       .relative()
       .w(RAIL_CELL)
       .h(26)
-      .rounded(6)
+      .rounded(0)
       .justify_center()
       .items_center()
       .when(w.active, (el) => el.bg(t.selected))
@@ -690,9 +718,9 @@ export default class Spaces extends View {
     return v_flex().size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_size(13)
       .child(h_flex().h(31).pl(16).pr(10).items_center().gap(4).text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
-        .when(!collapsed, el => el.child(div().flex_1().child("Spaces")))
-        .when(!collapsed, el => el.child(div().id("group-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(x => x.bg(t.hover).text_color(t.foreground)).tooltip("New group").on_click((_e, cx) => this.newGroup(cx)).child(svg(uiIcon("folder-plus.svg")).size(14))))
-        .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(x => x.bg(t.hover).text_color(t.foreground)).on_click(() => run("space.new")).child(svg(uiIcon("plus.svg")).size(14))))
+        .when(!collapsed, el => el.child(div().id("spaces-switcher-open").flex_1().cursor_pointer().hover(x => x.text_color(t.foreground)).tooltip("Open the spaces switcher").on_click((_e, cx) => { cx.stop_propagation(); this.switcher(); }).child("Spaces")))
+        .when(!collapsed, el => el.child(div().id("group-new").size(26).flex_none().flex().items_center().justify_center().rounded(0).text_color(t.dim).hover(x => x.bg(t.hover).text_color(t.foreground)).tooltip("New group").on_click((_e, cx) => this.newGroup(cx)).child(svg(uiIcon("folder-plus.svg")).size(14))))
+        .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(0).hover(x => x.bg(t.hover).text_color(t.foreground)).on_click(() => run("space.new")).child(svg(uiIcon("plus.svg")).size(14))))
 .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).gap(1).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
